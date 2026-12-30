@@ -1,6 +1,12 @@
 import axios from 'axios';
 import { config } from '../config/config.env.js';
-import { upstreamService, UPSTREAM_ERROR_MAP } from '../services/service.upstream.js';
+import {
+  upstreamService,
+  UPSTREAM_ERROR_MAP,
+  API_BILL_DELETE,
+  API_BILL_COUPON_ADD,
+  API_BILL_COUPON_REMOVE,
+} from '../services/service.upstream.js';
 import { invalidateReportCache, getCachedReport, resolveDepartmentId, resolveUnitId } from './controller.report.js';
 import { invalidatePatientListCache, fetchUpstreamPatientList, resolvePatientIdBySlNo } from './controller.patient.js';
 
@@ -534,7 +540,7 @@ export const updateBill = async (req, res, next) => {
             'UPDATEREPORT',
             {
               ...matchedRep,
-              deptName: resolveDepartmentId(matchedRep.deptId || matchedRep.deptName || 'D1'),
+              deptName: resolveDepartmentId(matchedRep.deptName ?? matchedRep.deptId ?? ''),
               patientId: cleanPatientId,
               rate: String(item.amount),
               unit: finalUId || matchedRep.unitId || matchedRep.unit || '',
@@ -575,6 +581,219 @@ export const updateBill = async (req, res, next) => {
         roundoff: computedRoundoff,
         netBill: computedNet,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const resolveCleanPatientId = async (rawPid, sid) => {
+  const trimmed = String(rawPid || '').trim();
+  if (!trimmed) return '';
+  let clean = trimmed.toUpperCase().startsWith('P')
+    ? `P${trimmed.replace(/^P+/i, '')}`
+    : `P${trimmed}`;
+  if (!/^P\d{1,5}$/i.test(clean)) {
+    const resolved = await resolvePatientIdBySlNo(trimmed, sid);
+    if (resolved) clean = resolved;
+  }
+  return clean;
+};
+
+const clearPatientBillingCaches = (cleanPatientId, rawPid = '') => {
+  invalidateBillListCache();
+  invalidateBillJsonCache(cleanPatientId);
+  if (rawPid) invalidateBillJsonCache(rawPid);
+  invalidateReportCache(cleanPatientId);
+  if (rawPid) invalidateReportCache(rawPid);
+  invalidatePatientListCache();
+  upstreamService.billingCache?.delete(String(cleanPatientId || '').toUpperCase());
+  upstreamService.billingCache?.delete(String(cleanPatientId || '').replace(/^P+/i, ''));
+};
+
+/**
+ * Apply coupon code to a patient's bill via upstream API_BILL_COUPON_ADD = "BILLCOUPONADD"
+ * POST /api/billing/coupon/add (body: { patientId, couponCode })
+ */
+export const applyCoupon = async (req, res, next) => {
+  try {
+    const rawPid = String(req.body?.patientId || req.query?.patientId || '').trim();
+    const couponCode = String(req.body?.couponCode ?? req.query?.couponCode ?? '').trim();
+
+    if (!rawPid) {
+      return res.status(400).json({ STATUS: 'FAILED', StatusCode: '1211', Message: 'patientId is required' });
+    }
+    if (!couponCode) {
+      return res.status(400).json({ STATUS: 'FAILED', StatusCode: '1211', Message: 'couponCode is required' });
+    }
+    if (couponCode.length > 20) {
+      return res.status(400).json({ STATUS: 'FAILED', StatusCode: '1211', Message: 'couponCode must be 20 characters or fewer' });
+    }
+
+    const cleanPatientId = await resolveCleanPatientId(rawPid, req.user?.upstreamSid);
+    const upstreamData = await upstreamService.post(
+      API_BILL_COUPON_ADD,
+      { patientId: cleanPatientId, couponCode },
+      null,
+      req.user?.upstreamSid
+    );
+
+    if (
+      upstreamData?.isSessionExpired === true ||
+      String(upstreamData?.StatusCode || '') === '1140' ||
+      String(upstreamData?.StatusCode || '') === '1150'
+    ) {
+      return res.status(401).json({
+        STATUS: 'FAILED',
+        StatusCode: String(upstreamData?.StatusCode || '1140'),
+        Message: upstreamData?.Message || 'Session timed out. Please login again.',
+        isSessionExpired: true,
+      });
+    }
+
+    if (
+      upstreamData?.STATUS === 'FAILED' ||
+      (upstreamData?.StatusCode && String(upstreamData.StatusCode) !== '0000')
+    ) {
+      return res.status(400).json({
+        STATUS: 'FAILED',
+        StatusCode: String(upstreamData?.StatusCode || '1211'),
+        Message: upstreamData?.Message || 'Failed to apply coupon',
+        data: upstreamData,
+      });
+    }
+
+    clearPatientBillingCaches(cleanPatientId, rawPid);
+
+    return res.json({
+      STATUS: upstreamData?.STATUS || 'SUCCESS',
+      StatusCode: upstreamData?.StatusCode || '0000',
+      Message: upstreamData?.Message || 'Coupon applied',
+      patientId: cleanPatientId,
+      couponCode,
+      data: upstreamData,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Remove coupon code from a patient's bill via upstream API_BILL_COUPON_REMOVE = "BILLCOUPONREMOVE"
+ * POST /api/billing/coupon/remove (body: { patientId })
+ */
+export const removeCoupon = async (req, res, next) => {
+  try {
+    const rawPid = String(req.body?.patientId || req.query?.patientId || '').trim();
+    if (!rawPid) {
+      return res.status(400).json({ STATUS: 'FAILED', StatusCode: '1211', Message: 'patientId is required' });
+    }
+
+    const cleanPatientId = await resolveCleanPatientId(rawPid, req.user?.upstreamSid);
+    const upstreamData = await upstreamService.post(
+      API_BILL_COUPON_REMOVE,
+      { patientId: cleanPatientId },
+      null,
+      req.user?.upstreamSid
+    );
+
+    if (
+      upstreamData?.isSessionExpired === true ||
+      String(upstreamData?.StatusCode || '') === '1140' ||
+      String(upstreamData?.StatusCode || '') === '1150'
+    ) {
+      return res.status(401).json({
+        STATUS: 'FAILED',
+        StatusCode: String(upstreamData?.StatusCode || '1140'),
+        Message: upstreamData?.Message || 'Session timed out. Please login again.',
+        isSessionExpired: true,
+      });
+    }
+
+    if (
+      upstreamData?.STATUS === 'FAILED' ||
+      (upstreamData?.StatusCode && String(upstreamData.StatusCode) !== '0000')
+    ) {
+      return res.status(400).json({
+        STATUS: 'FAILED',
+        StatusCode: String(upstreamData?.StatusCode || '1211'),
+        Message: upstreamData?.Message || 'Failed to remove coupon',
+        data: upstreamData,
+      });
+    }
+
+    clearPatientBillingCaches(cleanPatientId, rawPid);
+
+    return res.json({
+      STATUS: upstreamData?.STATUS || 'SUCCESS',
+      StatusCode: upstreamData?.StatusCode || '0000',
+      Message: upstreamData?.Message || 'Coupon removed',
+      patientId: cleanPatientId,
+      data: upstreamData,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Delete a patient's bill via upstream API_BILL_DELETE = "BILLDELETE"
+ * POST /api/billing/delete-bill (body: { patientId })
+ */
+export const deleteBill = async (req, res, next) => {
+  try {
+    const rawPid = String(req.body?.patientId || req.query?.patientId || '').trim();
+    if (!rawPid) {
+      return res.status(400).json({
+        STATUS: 'FAILED',
+        StatusCode: '400',
+        Message: 'patientId is required',
+      });
+    }
+
+    const cleanPatientId = await resolveCleanPatientId(rawPid, req.user?.upstreamSid);
+
+    const upstreamData = await upstreamService.post(
+      API_BILL_DELETE,
+      { patientId: cleanPatientId },
+      null,
+      req.user?.upstreamSid
+    );
+
+    if (
+      upstreamData?.isSessionExpired === true ||
+      String(upstreamData?.StatusCode || '') === '1140' ||
+      String(upstreamData?.StatusCode || '') === '1150'
+    ) {
+      return res.status(401).json({
+        STATUS: 'FAILED',
+        StatusCode: String(upstreamData?.StatusCode || '1140'),
+        Message: upstreamData?.Message || 'Session timed out. Please login again.',
+        isSessionExpired: true,
+      });
+    }
+
+    if (
+      upstreamData?.STATUS === 'FAILED' ||
+      (upstreamData?.StatusCode && String(upstreamData.StatusCode) !== '0000')
+    ) {
+      return res.status(400).json({
+        STATUS: 'FAILED',
+        StatusCode: upstreamData?.StatusCode || '400',
+        Message: upstreamData?.Message || `Failed to delete bill for patient ${cleanPatientId}`,
+        data: upstreamData,
+      });
+    }
+
+    // Clear all relevant caches so UI reflects deleted bill immediately
+    clearPatientBillingCaches(cleanPatientId, rawPid);
+
+    return res.json({
+      STATUS: upstreamData?.STATUS || 'SUCCESS',
+      StatusCode: upstreamData?.StatusCode || '0000',
+      Message: upstreamData?.Message || `Bill deleted successfully for patient ${cleanPatientId}`,
+      patientId: cleanPatientId,
+      data: upstreamData,
     });
   } catch (err) {
     next(err);
@@ -836,7 +1055,7 @@ export const getInvoice = async (req, res, next) => {
  */
 export const streamInvoicePdf = async (req, res, next) => {
   try {
-    const { patientId } = req.query;
+    const { patientId, addHeader = 'false' } = req.query;
     if (!patientId) {
       return res.status(400).json({ STATUS: 'FAILED', Message: 'patientId is required' });
     }
@@ -877,8 +1096,14 @@ export const streamInvoicePdf = async (req, res, next) => {
       return res.status(404).json({ STATUS: 'FAILED', Message: 'Official bill PDF not found on upstream AWS server' });
     }
 
-    // Ensure &preview=true is appended directly to AWS URL so browser previews instead of downloading
+    // Ensure &preview=true and addHeader=<true|false> are applied on AWS bill URL
+    const wantsHeader = String(addHeader).toLowerCase() === 'true';
     let targetUrl = billUrl;
+    if (/[?&]addHeader=(true|false)/i.test(targetUrl)) {
+      targetUrl = targetUrl.replace(/([?&])addHeader=(true|false)/i, `$1addHeader=${wantsHeader}`);
+    } else {
+      targetUrl = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}addHeader=${wantsHeader}`;
+    }
     if (targetUrl.includes('preview=false')) {
       targetUrl = targetUrl.replace('preview=false', 'preview=true');
     } else if (!targetUrl.includes('preview=')) {

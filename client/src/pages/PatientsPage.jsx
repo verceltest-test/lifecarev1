@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api, { openBillingPdf, openReportPdf } from '../services/api';
-import { LAB_CONFIG } from '../config/labConfig.js';
+import { LAB_CONFIG, isFeatureEnabled } from '../config/labConfig.js';
 import { usePatientContext } from '../context/context.patient.jsx';
 import {
   Search,
@@ -46,6 +46,8 @@ import {
   sortPatientsByRecent,
 } from '../utils/dateUtils.js';
 import BillPreviewModal from '../components/billing/BillPreviewModal.jsx';
+import ReportPreviewModal from '../components/results/ReportPreviewModal.jsx';
+import HeaderPrintSplitButton from '../components/common/HeaderPrintSplitButton.jsx';
 import ConfirmationModal from '../components/common/ConfirmationModal.jsx';
 import PatientEditModal from '../components/patient/PatientEditModal.jsx';
 
@@ -93,49 +95,49 @@ const renderPatientStatus = (status) => {
   switch (s) {
     case STATUS_ENTRY:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#f43f5e] text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-[#f43f5e] text-white max-w-full leading-tight shadow-2xs">
           <User className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">ENTRY</span>
         </span>
       );
     case STATUS_SAMPLE:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500 text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-amber-500 text-white max-w-full leading-tight shadow-2xs">
           <FlaskConical className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">SAMPLE</span>
         </span>
       );
     case STATUS_DATA_PART:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-sky-500 text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-sky-500 text-white max-w-full leading-tight shadow-2xs">
           <FileText className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">RESULT PARTLY</span>
         </span>
       );
     case STATUS_DATA_FULL:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-purple-600 text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-purple-600 text-white max-w-full leading-tight shadow-2xs">
           <FileCheck className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">RESULT FULLY</span>
         </span>
       );
     case STATUS_REPORT_PRINT:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-teal-600 text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-teal-600 text-white max-w-full leading-tight shadow-2xs">
           <Printer className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">PRINTING</span>
         </span>
       );
     case STATUS_REPORT_RELEASED:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#10b981] text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-[#10b981] text-white max-w-full leading-tight shadow-2xs">
           <Check className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">RELEASED</span>
         </span>
       );
     default:
       return (
-        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#f43f5e] text-white max-w-full leading-tight shadow-2xs">
+        <span className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold bg-[#f43f5e] text-white max-w-full leading-tight shadow-2xs">
           <User className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">ENTRY</span>
         </span>
@@ -158,7 +160,9 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
   const [fromDate, setFromDate] = useState(todayStr);
   const [toDate, setToDate] = useState(todayStr);
   const [previewBillPatient, setPreviewBillPatient] = useState(null);
-  const [openReportMenuPid, setOpenReportMenuPid] = useState(null);
+  const [previewBillAddHeader, setPreviewBillAddHeader] = useState(false);
+  const [previewReportPatient, setPreviewReportPatient] = useState(null);
+  const [previewReportAddHeader, setPreviewReportAddHeader] = useState(false);
   const [editingPatient, setEditingPatient] = useState(null);
   const [deletingPatient, setDeletingPatient] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -186,18 +190,6 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
       setSearchTerm(urlSearch);
     }
   }, [urlSearch]);
-
-  useEffect(() => {
-    const handleCloseReportMenu = () => {
-      setOpenReportMenuPid(null);
-    };
-    if (openReportMenuPid) {
-      document.addEventListener('click', handleCloseReportMenu);
-    }
-    return () => {
-      document.removeEventListener('click', handleCloseReportMenu);
-    };
-  }, [openReportMenuPid]);
 
   const fetchPatients = async () => {
     if (fetchAbortRef.current) {
@@ -449,13 +441,13 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
       {/* Delete Patient Feedback Banner */}
       {deleteSuccess && (
-        <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between shadow-2xs">
+        <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between shadow-2xs">
           <span>✓ {deleteSuccess}</span>
           <button onClick={() => setDeleteSuccess('')} className="text-emerald-600 hover:text-emerald-900 font-bold ml-2 cursor-pointer">×</button>
         </div>
       )}
       {deleteError && (
-        <div className="bg-rose-50 border border-rose-300 text-rose-800 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between shadow-2xs">
+        <div className="bg-rose-50 border border-rose-300 text-rose-800 px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between shadow-2xs">
           <span>⚠️ {deleteError}</span>
           <button onClick={() => setDeleteError('')} className="text-rose-600 hover:text-rose-900 font-bold ml-2 cursor-pointer">×</button>
         </div>
@@ -471,13 +463,13 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
             placeholder="Search by Barcode, Patient Name, Doctor, Mobile..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 transition-all"
+            className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-600 transition-all"
           />
           {searchTerm && (
             <button
               type="button"
               onClick={handleClearSearch}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs p-0.5 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-sm p-0.5 cursor-pointer"
               title="Clear search"
             >
               &times;
@@ -488,7 +480,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
         {/* Date Filter Bar: Today (default), Yesterday, Last 7 Days, and From Date to To Date */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Quick Filter Segmented Control */}
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs font-semibold">
+          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-sm font-semibold">
             <button
               type="button"
               onClick={() => handleDateModeChange('today')}
@@ -525,7 +517,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
           </div>
 
           {/* Custom Date Pickers (From Date to To Date) */}
-          <div className="flex items-center gap-1.5 text-slate-600 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+          <div className="flex items-center gap-1.5 text-slate-600 text-sm bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
             <input
               type="date"
@@ -534,7 +526,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                 setFromDate(e.target.value);
                 setDateMode('custom');
               }}
-              className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-800 font-medium cursor-pointer"
+              className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-sm text-slate-800 font-medium cursor-pointer"
             />
             <span className="text-slate-400">to</span>
             <input
@@ -544,7 +536,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                 setToDate(e.target.value);
                 setDateMode('custom');
               }}
-              className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-800 font-medium cursor-pointer"
+              className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-sm text-slate-800 font-medium cursor-pointer"
             />
           </div>
 
@@ -552,7 +544,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
           <button
             onClick={fetchPatients}
             disabled={loading}
-            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs disabled:opacity-50"
+            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-3.5 py-1.5 rounded-lg text-sm font-bold transition-all cursor-pointer shadow-xs disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Apply</span>
@@ -562,7 +554,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
       {/* Patient Directory Status Filter Bar (Official 6 Statuses strictly) */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-2xs">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 shrink-0">
+        <div className="flex items-center gap-1.5 text-sm font-bold text-slate-700 shrink-0">
           <Filter className="w-3.5 h-3.5 text-blue-600" />
           <span>Status Filter:</span>
         </div>
@@ -575,7 +567,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                 key={cfg.key}
                 type="button"
                 onClick={() => setSelectedStatusFilter(isActive && cfg.key !== 'ALL' ? 'ALL' : cfg.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap shadow-2xs ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold transition-all cursor-pointer whitespace-nowrap shadow-2xs ${
                   isActive
                     ? cfg.key === 'ALL'
                       ? 'bg-slate-900 text-white shadow-xs'
@@ -595,7 +587,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
               >
                 <span>{cfg.label}</span>
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  className={`px-1.5 py-0.2 rounded-full text-xs font-mono font-bold ${
                     isActive ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
                   }`}
                 >
@@ -610,22 +602,22 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
       {/* Patient Table (Constrained strictly to screen width without horizontal scroll) */}
       <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
         <div className="w-full overflow-x-hidden">
-          <table className="w-full table-fixed text-left text-xs border-collapse">
+          <table className="w-full table-fixed text-left text-sm border-collapse">
             {/* Professional Light Clean Table Header */}
             <thead>
-              <tr className="bg-slate-100/90 text-slate-700 text-[11px] font-bold border-b border-slate-200">
+              <tr className="bg-slate-100/90 text-slate-700 text-[13px] font-bold border-b border-slate-200">
                 <th className="py-2.5 px-1.5 w-[4%] text-center text-slate-500">SN</th>
-                <th className="py-2.5 px-2 w-[11%] text-slate-500">Barcode</th>
-                <th className="py-2.5 px-2 w-[17%]">Patient Name</th>
+                <th className="py-2.5 px-2 w-[11.5%] text-slate-500">Barcode</th>
+                <th className="py-2.5 px-2 w-[17.5%]">Patient Name</th>
                 <th className="py-2.5 px-1 w-[8%] text-center text-slate-500">Gender</th>
-                <th className="py-2.5 px-2 w-[15%]">Doctor</th>
-                <th className="py-2.5 px-2 w-[10%] text-slate-500">Center</th>
+                <th className="py-2.5 px-2 w-[14%]">Doctor</th>
+                <th className="py-2.5 px-2 w-[9.5%] text-slate-500">Center</th>
                 <th className="py-2.5 px-1.5 w-[13%]">
-                  <div className="text-[11px] font-bold text-slate-700 leading-tight truncate">Reg / Sample</div>
-                  <div className="text-[9px] font-medium text-slate-400 truncate">Date &amp; Time</div>
+                  <div className="text-[13px] font-bold text-slate-700 leading-tight truncate">Reg / Sample</div>
+                  <div className="text-[11px] font-medium text-slate-400 truncate">Date &amp; Time</div>
                 </th>
                 <th className="py-2.5 px-1 w-[4%] text-center text-slate-500">₹</th>
-                <th className="py-2.5 px-1 w-[11.5%] text-center">Status</th>
+                <th className="py-2.5 px-1 w-[12%] text-center">Status</th>
                 <th className="py-2.5 px-1 w-[6.5%] text-center">Action</th>
               </tr>
             </thead>
@@ -635,7 +627,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                 <tr>
                   <td colSpan="10" className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600" />
-                    <span className="font-semibold text-xs">Loading patient worklist...</span>
+                    <span className="font-semibold text-sm">Loading patient worklist...</span>
                   </td>
                 </tr>
               ) : displayPatients.length > 0 ? (
@@ -686,17 +678,17 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                         title="Click to select & expand • Double-click to open patient profile"
                       >
                         {/* SN */}
-                        <td className="py-2.5 px-1.5 text-center font-bold text-slate-900 text-xs">
+                        <td className="py-2.5 px-1.5 text-center font-bold text-slate-900 text-sm">
                           {snNumber}
                         </td>
 
                         {/* Barcode / SL No (NO PATIENT ID) */}
                         <td
                           onDoubleClick={(e) => handleOpenPatient(p, e)}
-                          className="py-2.5 px-2 font-mono font-bold text-blue-700 text-xs hover:text-blue-900 transition-colors"
+                          className="py-2.5 px-2 font-mono font-bold text-blue-700 text-sm hover:text-blue-900 transition-colors"
                           title={`Barcode: ${p.slNo || p.barcode || '-'} • Double-click to open`}
                         >
-                          <span className="inline-block max-w-full truncate align-bottom bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 rounded text-[10.5px]">
+                          <span className="inline-block max-w-full truncate align-bottom bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 rounded text-xs">
                             {p.slNo || p.barcode || '-'}
                           </span>
                         </td>
@@ -704,7 +696,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                         {/* Patient Name */}
                         <td
                           onDoubleClick={(e) => handleOpenPatient(p, e)}
-                          className="py-2.5 px-2 font-bold text-slate-900 text-xs hover:text-blue-600 hover:underline transition-colors break-words"
+                          className="py-2.5 px-2 font-bold text-slate-900 text-sm hover:text-blue-600 hover:underline transition-colors break-words"
                           title={`${p.title ? `${p.title} ` : ''}${p.name || ''} • Double-click to open`}
                         >
                           {p.title ? `${p.title} ` : ''}
@@ -714,7 +706,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                         {/* Gender: Mentioned clearly without unicode */}
                         <td className="py-2.5 px-1 text-center">
                           <span
-                            className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            className={`inline-block max-w-full truncate px-1.5 py-0.5 rounded text-xs font-bold ${
                               isMale
                                 ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
                                 : isFemale
@@ -727,28 +719,28 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                         </td>
 
                         {/* Doctor */}
-                        <td className="py-2.5 px-2 text-xs font-semibold text-slate-700 uppercase truncate" title={p.referedDr || 'Self'}>
+                        <td className="py-2.5 px-2 text-sm font-semibold text-slate-700 uppercase truncate" title={p.referedDr || 'Self'}>
                           {p.referedDr || 'Self'}
                         </td>
 
                         {/* Center / Branch */}
-                        <td className="py-2.5 px-1.5 text-xs text-slate-600 font-medium truncate" title={getBranchDisplayName(p, branches)}>
+                        <td className="py-2.5 px-1.5 text-sm text-slate-600 font-medium truncate" title={getBranchDisplayName(p, branches)}>
                           {getBranchDisplayName(p, branches)}
                         </td>
 
                         {/* Reg Date & Sample Time: Clearly separated without confusion */}
-                        <td className="py-2.5 px-1.5 text-[10.5px] font-medium">
+                        <td className="py-2.5 px-1.5 text-xs font-medium">
                           <div className="flex items-center gap-1 leading-snug min-w-0">
-                            <span className="text-[8.5px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-200/70 rounded px-1 py-0.5 shrink-0">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-200/70 rounded px-1 py-0.5 shrink-0">
                               REG
                             </span>
-                            <span className="font-semibold text-slate-900 text-[11px] truncate">
+                            <span className="font-semibold text-slate-900 text-[13px] truncate">
                               {formatDisplayDate(p.regDate || p.collectionDate)}
                             </span>
                           </div>
                           <div className="flex items-center gap-1 leading-snug mt-1 min-w-0">
                             <span
-                              className={`text-[8.5px] font-bold uppercase tracking-wider rounded px-1 py-0.5 shrink-0 ${
+                              className={`text-[11px] font-bold uppercase tracking-wider rounded px-1 py-0.5 shrink-0 ${
                                 p.sampleTime
                                   ? 'text-amber-700 bg-amber-50 border border-amber-200/70'
                                   : 'text-slate-400 bg-slate-50 border border-slate-200'
@@ -758,13 +750,13 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                             </span>
                             {p.sampleTime ? (
                               <span
-                                className="font-mono text-[10px] font-semibold text-slate-700 truncate"
+                                className="font-mono text-xs font-semibold text-slate-700 truncate"
                                 title={`Sample collected: ${p.sampleTime}`}
                               >
                                 {getSampleTimeDisplay(p.sampleTime, p.regDate)}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-slate-400 italic truncate">
+                              <span className="text-xs text-slate-400 italic truncate">
                                 Pending
                               </span>
                             )}
@@ -789,7 +781,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                             </span>
                           ) : (
                             <span
-                              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-slate-400 font-mono text-[10px]"
+                              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-100 text-slate-400 font-mono text-xs"
                               title="No Bill"
                             >
                               —
@@ -806,7 +798,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                         <td className="py-2.5 px-1 text-center">
                           <button
                             onClick={(e) => handleOpenPatient(p, e)}
-                            className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
+                            className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[13px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
                           >
                             Open
                           </button>
@@ -820,7 +812,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
                               {/* Card 1: Patient Details */}
                               <div className="space-y-2 border-r border-slate-100 pr-3">
-                                <div className="flex items-center justify-between text-xs font-bold text-indigo-700">
+                                <div className="flex items-center justify-between text-sm font-bold text-indigo-700">
                                   <div className="flex items-center gap-1.5">
                                     <User className="w-3.5 h-3.5" />
                                     <span>Patient Details</span>
@@ -828,14 +820,14 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                   <button
                                     type="button"
                                     onClick={() => setEditingPatient(p)}
-                                    className="inline-flex items-center gap-1 text-[10px] text-blue-600 hover:text-blue-800 font-bold hover:underline cursor-pointer"
+                                    className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-bold hover:underline cursor-pointer"
                                     title="Edit Patient Details"
                                   >
                                     <Edit className="w-3 h-3" />
                                     <span>Edit</span>
                                   </button>
                                 </div>
-                                <div className="text-xs space-y-1 text-slate-700">
+                                <div className="text-sm space-y-1 text-slate-700">
                                   <div>
                                     <span className="text-slate-400">Doctor:</span>{' '}
                                     <strong className="text-slate-800">
@@ -890,7 +882,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
                                 return (
                                   <div className="space-y-2 border-r border-slate-100 pr-3">
-                                    <div className="flex items-center justify-between text-xs font-bold text-indigo-700">
+                                    <div className="flex items-center justify-between text-sm font-bold text-indigo-700">
                                       <div className="flex items-center gap-1.5">
                                         <Layers className="w-3.5 h-3.5" />
                                         <span>
@@ -911,7 +903,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                                 [pid]: isFlatMode ? 'grouped' : 'flat',
                                               }));
                                             }}
-                                            className="text-[10px] font-semibold text-slate-500 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                            className="text-xs font-semibold text-slate-500 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
                                             title="Toggle Grouped Lots (Packages & Groups) vs All Flat Tests"
                                           >
                                             {isFlatMode ? 'Show Grouped' : 'Show All'}
@@ -922,10 +914,10 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
                                     <div
                                       data-lenis-prevent="true"
-                                      className="text-xs space-y-1.5 max-h-36 overflow-y-auto pr-1"
+                                      className="text-sm space-y-1.5 max-h-36 overflow-y-auto pr-1"
                                     >
                                       {loadingRowPid === pid ? (
-                                        <div className="text-[11px] text-indigo-500 italic py-2 flex items-center gap-1.5">
+                                        <div className="text-[13px] text-indigo-500 italic py-2 flex items-center gap-1.5">
                                           <RefreshCw className="w-3 h-3 animate-spin" />
                                           <span>Loading investigations...</span>
                                         </div>
@@ -935,18 +927,18 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                           details.reports.map((rep, rIdx) => (
                                             <div
                                               key={rIdx}
-                                              className="flex items-center justify-between text-[11px] text-slate-700 gap-2 p-1 rounded hover:bg-slate-50 transition-colors"
+                                              className="flex items-center justify-between text-[13px] text-slate-700 gap-2 p-1 rounded hover:bg-slate-50 transition-colors"
                                             >
                                               <span className="truncate">
                                                 {rIdx + 1}. {rep.testName || rep.profileName}
                                               </span>
-                                              <span className="bg-sky-50 text-sky-700 px-1.5 py-0.2 rounded font-mono font-bold text-[10px] shrink-0">
+                                              <span className="bg-sky-50 text-sky-700 px-1.5 py-0.2 rounded font-mono font-bold text-xs shrink-0">
                                                 ₹{Number(rep.rate || 0)}
                                               </span>
                                             </div>
                                           ))
                                         ) : (
-                                          <div className="text-[11px] text-slate-400 italic py-2">
+                                          <div className="text-[13px] text-slate-400 italic py-2">
                                             No tests ordered yet
                                           </div>
                                         )
@@ -975,10 +967,10 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                                 key={lIdx}
                                                 className="border border-slate-100 rounded-lg p-1.5 bg-slate-50/50 hover:bg-slate-50 transition-all space-y-1"
                                               >
-                                                <div className="flex items-center justify-between text-[11px] text-slate-800 gap-1.5">
+                                                <div className="flex items-center justify-between text-[13px] text-slate-800 gap-1.5">
                                                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                                     <span
-                                                      className={`inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border ${badgeColor} shrink-0`}
+                                                      className={`inline-flex items-center gap-0.5 text-[11px] font-extrabold px-1.5 py-0.2 rounded-full border ${badgeColor} shrink-0`}
                                                     >
                                                       {icon}
                                                       <span>{label}</span>
@@ -999,7 +991,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                                             [`${pid}_${lot.id}`]: !prev[`${pid}_${lot.id}`],
                                                           }));
                                                         }}
-                                                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded border transition-colors flex items-center gap-0.5 cursor-pointer ${
+                                                        className={`text-[11px] font-bold px-1.5 py-0.2 rounded border transition-colors flex items-center gap-0.5 cursor-pointer ${
                                                           isLotExpanded
                                                             ? 'bg-indigo-600 text-white border-indigo-600'
                                                             : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
@@ -1014,7 +1006,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                                         )}
                                                       </button>
                                                     )}
-                                                    <span className="bg-sky-50 text-sky-700 px-1.5 py-0.2 rounded font-mono font-bold text-[10px]">
+                                                    <span className="bg-sky-50 text-sky-700 px-1.5 py-0.2 rounded font-mono font-bold text-xs">
                                                       ₹{Number(lot.amount || 0)}
                                                     </span>
                                                   </div>
@@ -1026,7 +1018,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                                     {lot.subTests.map((sub, sIdx) => (
                                                       <span
                                                         key={sIdx}
-                                                        className="text-[9px] bg-white text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded font-medium truncate max-w-[140px]"
+                                                        className="text-[11px] bg-white text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded font-medium truncate max-w-[140px]"
                                                         title={sub}
                                                       >
                                                         • {sub}
@@ -1038,7 +1030,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                             );
                                           })
                                         ) : (
-                                          <div className="text-[11px] text-slate-400 italic py-2">
+                                          <div className="text-[13px] text-slate-400 italic py-2">
                                             No tests ordered yet
                                           </div>
                                         )
@@ -1091,7 +1083,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
                                 return (
                                   <div className="space-y-2 border-r border-slate-100 pr-3">
-                                    <div className="flex items-center justify-between text-xs font-bold text-indigo-700">
+                                    <div className="flex items-center justify-between text-sm font-bold text-indigo-700">
                                       <div className="flex items-center gap-1.5">
                                         <span>💳</span>
                                         <span>Financial Summary</span>
@@ -1100,7 +1092,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                         <RefreshCw className="w-3 h-3 animate-spin text-indigo-500" />
                                       )}
                                     </div>
-                                    <div className="text-xs space-y-1 text-slate-700">
+                                    <div className="text-sm space-y-1 text-slate-700">
                                       <div className="flex justify-between">
                                         <span className="text-slate-400">Total Amount:</span>
                                         <span className="font-bold text-slate-900">
@@ -1120,7 +1112,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                         <span className="font-bold text-slate-900">
                                           ₹{effectivePaid.toLocaleString('en-IN')}
                                           {effectivePatient.paymentLines && effectivePatient.paymentLines.length > 0 && (
-                                            <span className="text-[10px] text-emerald-600 font-normal ml-1">
+                                            <span className="text-xs text-emerald-600 font-normal ml-1">
                                               ({effectivePatient.paymentLines.length} receipt{effectivePatient.paymentLines.length > 1 ? 's' : ''})
                                             </span>
                                           )}
@@ -1139,7 +1131,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
 
                               {/* Card 4: Quick Actions */}
                               <div className="space-y-2 flex flex-col justify-center">
-                                <div className="text-xs font-bold text-indigo-700 flex items-center gap-1.5">
+                                <div className="text-sm font-bold text-indigo-700 flex items-center gap-1.5">
                                   <Sparkles className="w-3.5 h-3.5" />
                                   <span>Quick Actions</span>
                                 </div>
@@ -1149,7 +1141,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                   <button
                                     type="button"
                                     onClick={() => setEditingPatient(p)}
-                                    className="flex items-center gap-1.5 bg-blue-50/80 hover:bg-blue-100/90 active:bg-blue-200/90 text-blue-800 border border-blue-200/80 text-[11px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
+                                    className="flex items-center gap-1.5 bg-blue-50/80 hover:bg-blue-100/90 active:bg-blue-200/90 text-blue-800 border border-blue-200/80 text-[13px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
                                     title="Edit Patient Details"
                                   >
                                     <Edit className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -1163,98 +1155,61 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                                       setActivePatient(p);
                                       navigate(`/patients/${pid}?tab=tests`);
                                     }}
-                                    className="flex items-center gap-1.5 bg-violet-50/80 hover:bg-violet-100/90 active:bg-violet-200/90 text-violet-800 border border-violet-200/90 text-[11px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
+                                    className="flex items-center gap-1.5 bg-violet-50/80 hover:bg-violet-100/90 active:bg-violet-200/90 text-violet-800 border border-violet-200/90 text-[13px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
                                     title="Order Diagnostic Tests"
                                   >
                                     <Plus className="w-3.5 h-3.5 text-violet-600 shrink-0" />
                                     <span className="truncate">Order Tests</span>
                                   </button>
 
-                                  {/* 3. View Invoice - Opens billing/invoice panel directly */}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setActivePatient(p);
-                                      navigate(`/patients/${pid}?tab=billing`);
+                                  {/* 3. Billing - Defaults Without Header + Arrow Menu */}
+                                  <HeaderPrintSplitButton
+                                    label="Billing"
+                                    icon={FileText}
+                                    modeTitle="BILL PRINT MODE"
+                                    color="amberSoft"
+                                    size="xs"
+                                    align="left"
+                                    title="View Billing PDF (Without Header - Default)"
+                                    onSelect={(withHeader) => {
+                                      setPreviewBillAddHeader(Boolean(withHeader));
+                                      setPreviewBillPatient({ ...p, billUrl: detail?.billUrl || p.billUrl });
                                     }}
-                                    className="flex items-center gap-1.5 bg-amber-50/80 hover:bg-amber-100/90 active:bg-amber-200/90 text-amber-800 border border-amber-200/90 text-[11px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                                    title="View official Billing & Invoice panel"
-                                  >
-                                    <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                    <span className="truncate">View Invoice</span>
-                                  </button>
+                                  />
 
-                                  {/* 4. View Report with With Header / Without Header options */}
-                                  <div className="relative">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setOpenReportMenuPid(openReportMenuPid === pid ? null : pid);
-                                      }}
-                                      className="w-full flex items-center justify-between gap-1 bg-teal-50/80 hover:bg-teal-100/90 active:bg-teal-200/90 text-teal-800 border border-teal-200/90 text-[11px] font-bold py-2 px-2.5 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                                      title="Choose header option and view Report panel"
-                                    >
-                                      <div className="flex items-center gap-1.5 truncate">
-                                        <Printer className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                                        <span className="truncate">View Report</span>
-                                      </div>
-                                      <ChevronDown className={`w-3 h-3 text-teal-600 shrink-0 transition-transform ${openReportMenuPid === pid ? 'rotate-180' : ''}`} />
-                                    </button>
-
-                                    {openReportMenuPid === pid && (
-                                      <div
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="absolute z-30 left-0 right-0 top-full mt-1 bg-white border border-teal-200 rounded-xl shadow-xl py-1 animate-in fade-in zoom-in-95 duration-150 min-w-[155px]"
-                                      >
-                                        <div className="px-2.5 py-1 text-[9px] font-bold text-teal-800 uppercase tracking-wider bg-teal-50 border-b border-teal-100">
-                                          Choose Header Option
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenReportMenuPid(null);
-                                            setActivePatient(p);
-                                            navigate(`/patients/${pid}?tab=report&header=true`);
-                                          }}
-                                          className="w-full px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-900 flex items-center gap-1.5 transition-colors cursor-pointer"
-                                        >
-                                          <FileCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                                          <div>
-                                            <div className="font-bold">With Header</div>
-                                            <div className="text-[9px] text-slate-400 font-normal">Header: true</div>
-                                          </div>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenReportMenuPid(null);
-                                            setActivePatient(p);
-                                            navigate(`/patients/${pid}?tab=report&header=false`);
-                                          }}
-                                          className="w-full px-2.5 py-1.5 text-left text-[11px] font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-900 flex items-center gap-1.5 transition-colors cursor-pointer"
-                                        >
-                                          <FileText className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                          <div>
-                                            <div className="font-bold">Without Header</div>
-                                            <div className="text-[9px] text-slate-400 font-normal">Header: false</div>
-                                          </div>
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
+                                  {/* 4. View Report - Defaults Without Header + Arrow Menu */}
+                                  <HeaderPrintSplitButton
+                                    label="View Report"
+                                    icon={Printer}
+                                    modeTitle="REPORT PRINT MODE"
+                                    color="tealSoft"
+                                    size="xs"
+                                    align="right"
+                                    title="View Report PDF (Without Header - Default)"
+                                    onSelect={(withHeader) => {
+                                      setPreviewReportAddHeader(Boolean(withHeader));
+                                      setPreviewReportPatient({
+                                        ...p,
+                                        printPDFUrl: detail?.printPDFUrl || p.printPDFUrl,
+                                        printPDFUrlWithHeader: detail?.printPDFUrlWithHeader || p.printPDFUrlWithHeader,
+                                        printPDFUrlWithoutHeader: detail?.printPDFUrlWithoutHeader || p.printPDFUrlWithoutHeader,
+                                      });
+                                    }}
+                                  />
                                 </div>
 
                                 {/* 5. Delete Patient Record Action */}
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingPatient(p)}
-                                  className="w-full flex items-center justify-center gap-1.5 bg-rose-50/60 hover:bg-rose-100 active:bg-rose-200/80 text-rose-700 border border-rose-200/70 text-[11px] font-bold py-1.5 px-3 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                                  title="Delete this patient record"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                                  <span>Delete Patient</span>
-                                </button>
+                                {isFeatureEnabled('deletePatient') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingPatient(p)}
+                                    className="w-full flex items-center justify-center gap-1.5 bg-rose-50/60 hover:bg-rose-100 active:bg-rose-200/80 text-rose-700 border border-rose-200/70 text-[13px] font-bold py-1.5 px-3 rounded-xl shadow-2xs cursor-pointer transition-all outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
+                                    title="Delete this patient record"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                    <span>Delete Patient</span>
+                                  </button>
+                                )}
                               </div>
 
                             </div>
@@ -1267,12 +1222,12 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
               ) : (
                 <tr>
                   <td colSpan="10" className="py-12 text-center text-slate-500">
-                    <p className="font-semibold text-sm text-slate-700 mb-1">
+                    <p className="font-semibold text-base text-slate-700 mb-1">
                       {searchTerm
                         ? `No patient records found matching "${searchTerm}"`
                         : `No diagnostic records found on ${fromDate === toDate ? formatDisplayDate(fromDate) : `${formatDisplayDate(fromDate)} - ${formatDisplayDate(toDate)}`}`}
                     </p>
-                    <p className="text-xs text-slate-400 mb-3">
+                    <p className="text-sm text-slate-400 mb-3">
                       {searchTerm
                         ? 'Check your spelling or switch date filters to search across diagnostic records.'
                         : 'Switch to "Last 7 Days" or jump to the latest date to view active patient records.'}
@@ -1281,14 +1236,14 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                       <button
                         type="button"
                         onClick={() => handleDateModeChange('today')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-sm font-bold transition-colors cursor-pointer shadow-xs"
                       >
                         Today's Worklist
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDateModeChange('last7days')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-sm font-bold transition-colors cursor-pointer shadow-xs"
                       >
                         Last 7 Days Worklist
                       </button>
@@ -1300,7 +1255,7 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
                             setToDate(latestFoundDate);
                             setDateMode('custom');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold transition-colors cursor-pointer border border-slate-300"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-sm font-semibold transition-colors cursor-pointer border border-slate-300"
                         >
                           Jump to Latest Records ({formatDisplayDate(latestFoundDate)})
                         </button>
@@ -1314,14 +1269,30 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
         </div>
       </div>
 
-      {/* Bill Preview Modal Popup */}
+      {/* Bill Preview Modal Popup (Defaults to Without Header) */}
       <BillPreviewModal
         isOpen={!!previewBillPatient}
         onClose={() => setPreviewBillPatient(null)}
         patientId={previewBillPatient?.patientId || previewBillPatient?.slNo}
         patientName={previewBillPatient?.name}
         patient={previewBillPatient}
+        addHeader={previewBillAddHeader}
         directUrl={previewBillPatient?.billUrl}
+      />
+
+      {/* Report Preview Modal Popup (Defaults to Without Header) */}
+      <ReportPreviewModal
+        isOpen={!!previewReportPatient}
+        onClose={() => setPreviewReportPatient(null)}
+        patientId={previewReportPatient?.patientId || previewReportPatient?.slNo}
+        patientName={previewReportPatient?.name}
+        patient={previewReportPatient}
+        addHeader={previewReportAddHeader}
+        directUrl={
+          previewReportAddHeader
+            ? (previewReportPatient?.printPDFUrlWithHeader || previewReportPatient?.printPDFUrl)
+            : (previewReportPatient?.printPDFUrlWithoutHeader || previewReportPatient?.printPDFUrl)
+        }
       />
 
       {/* Patient Demographic Details Edit Modal */}
@@ -1338,23 +1309,25 @@ export default function PatientsPage({ onOpenNewPatient, onPatientsLoaded, refre
       )}
 
       {/* Delete Patient Confirmation Modal */}
-      <ConfirmationModal
-        isOpen={Boolean(deletingPatient)}
-        onClose={() => {
-          if (!deleteLoading) {
-            setDeletingPatient(null);
-            setDeleteError('');
-          }
-        }}
-        onConfirm={handleDeletePatient}
-        title="Delete Patient Record?"
-        message={`Are you sure you want to delete patient "${deletingPatient?.name || deletingPatient?.patientId || ''}" (ID: ${deletingPatient?.patientId || deletingPatient?.id})? This will remove the patient from active worklists and diagnostic reports.`}
-        confirmText="Delete Patient"
-        cancelText="Cancel"
-        variant="danger"
-        icon="trash"
-        loading={deleteLoading}
-      />
+      {isFeatureEnabled('deletePatient') && (
+        <ConfirmationModal
+          isOpen={Boolean(deletingPatient)}
+          onClose={() => {
+            if (!deleteLoading) {
+              setDeletingPatient(null);
+              setDeleteError('');
+            }
+          }}
+          onConfirm={handleDeletePatient}
+          title="Delete Patient Record?"
+          message={`Are you sure you want to delete patient "${deletingPatient?.name || deletingPatient?.patientId || ''}" (ID: ${deletingPatient?.patientId || deletingPatient?.id})? This will remove the patient from active worklists and diagnostic reports.`}
+          confirmText="Delete Patient"
+          cancelText="Cancel"
+          variant="danger"
+          icon="trash"
+          loading={deleteLoading}
+        />
+      )}
     </section>
   );
 }

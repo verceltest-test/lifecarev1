@@ -127,7 +127,10 @@ export const resolveUnitId = (raw, masterUnits = []) => {
   const unitsList =
     Array.isArray(masterUnits) && masterUnits.length > 0
       ? masterUnits
-      : cacheService.memoryStore?.get(CACHE_KEYS.UNIT_LIST)?.data || DEFAULT_UNITS || [];
+      : cacheService.lastKnownStore?.get(CACHE_KEYS.UNIT_LIST)?.data ||
+        cacheService.cache?.get(CACHE_KEYS.UNIT_LIST) ||
+        DEFAULT_UNITS ||
+        [];
 
   if (Array.isArray(unitsList) && unitsList.length > 0) {
     const matchById = unitsList.find((u) => {
@@ -246,121 +249,108 @@ export const resolveReadableDept = (raw, customMap = {}) => {
   const clean = String(raw).trim();
   if (!clean || clean === '-') return clean;
   const lower = clean.toLowerCase();
-  const noD = lower.replace(/^d/i, '').trim();
   if (customMap[lower]) return customMap[lower];
-  if (customMap[noD]) return customMap[noD];
   if (STATIC_DEPT_MAP[lower]) return STATIC_DEPT_MAP[lower];
-  if (STATIC_DEPT_MAP[noD]) return STATIC_DEPT_MAP[noD];
+  const noD = lower.replace(/^d/i, '').trim();
+  if (noD && customMap[noD]) return customMap[noD];
+  if (noD && STATIC_DEPT_MAP[noD]) return STATIC_DEPT_MAP[noD];
   if (!/^d\d+$/i.test(clean) && !/^\d+$/.test(clean)) return clean;
   return clean;
 };
 
 export const STATIC_DEPT_TO_ID_MAP = {
-  '1': 'D1',
-  'd1': 'D1',
-  'hema': 'D1',
-  'hematology': 'D1',
-  'haematology': 'D1',
-  'dept haematology tests': 'D1',
-  'dept hematology tests': 'D1',
-  '2': 'D2',
-  'd2': 'D2',
-  'bio': 'D2',
-  'biochemistry': 'D2',
-  'dept biochemistry tests': 'D2',
-  '3': 'D3',
-  'd3': 'D3',
-  'cpath': 'D3',
-  'clinical pathology': 'D3',
-  'pathology': 'D3',
-  '4': 'D4',
-  'd4': 'D4',
-  'sero': 'D4',
-  'serology': 'D4',
-  'immunology': 'D4',
-  'serology & immunology': 'D4',
-  '5': 'D5',
-  'd5': 'D5',
-  'micro': 'D5',
-  'microbiology': 'D5',
-  'culture': 'D5',
-  '6': 'D6',
-  'd6': 'D6',
-  'histo': 'D6',
-  'histopathology': 'D6',
-  '7': 'D7',
-  'd7': 'D7',
-  'cyto': 'D7',
-  'cytology': 'D7',
-  '8': 'D8',
-  'd8': 'D8',
-  'coag': 'D8',
-  'coagulation': 'D8',
-  '9': 'D9',
-  'd9': 'D9',
-  'endo': 'D9',
-  'endocrinology': 'D9',
-  'hormones': 'D9',
-  'endocrinology & hormones': 'D9',
-  '10': 'D10',
-  'd10': 'D10',
-  'mol': 'D10',
-  'molecular': 'D10',
-  'molecular biology': 'D10',
+  '1': '1',
+  'd1': '1',
+  'hema': '1',
+  'hematology': '1',
+  'haematology': '1',
+  'dept haematology tests': '1',
+  'dept hematology tests': '1',
+  '2': '2',
+  'd2': '2',
+  'bio': '2',
+  'biochemistry': '2',
+  'dept biochemistry tests': '2',
+  '3': '3',
+  'd3': '3',
+  'cpath': '3',
+  'clinical pathology': '3',
+  'pathology': '3',
+  '4': '4',
+  'd4': '4',
+  'sero': '4',
+  'serology': '4',
+  'immunology': '4',
+  'serology & immunology': '4',
+  '5': '5',
+  'd5': '5',
+  'micro': '5',
+  'microbiology': '5',
+  'culture': '5',
+  '6': '6',
+  'd6': '6',
+  'histo': '6',
+  'histopathology': '6',
+  '7': '7',
+  'd7': '7',
+  'cyto': '7',
+  'cytology': '7',
+  '8': '8',
+  'd8': '8',
+  'coag': '8',
+  'coagulation': '8',
+  '9': '9',
+  'd9': '9',
+  'endo': '9',
+  'endocrinology': '9',
+  'hormones': '9',
+  'endocrinology & hormones': '9',
+  '10': '10',
+  'd10': '10',
+  'mol': '10',
+  'molecular': '10',
+  'molecular biology': '10',
 };
 
-export const resolveDepartmentId = (raw, masterDepartments = []) => {
-  if (!raw && raw !== 0) return 'D1';
+/**
+ * Resolves any raw department string, name, or ID into the exact Master Department ID
+ * (as returned by GETDEPERTMENTIST, e.g. '1', '2' — never forces an artificial 'D' prefix).
+ */
+export const resolveDepartmentId = (
+  raw,
+  masterDepartments = cacheService.lastKnownStore?.get(CACHE_KEYS.DEPT_LIST)?.data ||
+    cacheService.cache?.get(CACHE_KEYS.DEPT_LIST) ||
+    []
+) => {
+  if (raw === undefined || raw === null) return '';
   const clean = String(raw).trim();
-  if (!clean || clean === '-') return 'D1';
-
-  // 1. If already standard D-prefixed ID like D1, D2, D10
-  if (/^d\d+$/i.test(clean)) {
-    return clean.toUpperCase();
-  }
-  // 2. If pure number like 1, 2, 10
-  if (/^\d+$/.test(clean)) {
-    return `D${clean}`;
-  }
+  if (!clean || clean === '-') return '';
 
   const lower = clean.toLowerCase();
 
-  // 3. Static inverse lookup
-  if (STATIC_DEPT_TO_ID_MAP[lower]) {
-    return STATIC_DEPT_TO_ID_MAP[lower];
-  }
-
-  // 4. Check against masterDepartments
+  // 1. Exact ID or Name/Short Name lookup against active masterDepartments catalog
+  //    (resolves human-readable names to Master Dept Id; never adds/strips 'D' or alters raw IDs)
   if (Array.isArray(masterDepartments) && masterDepartments.length > 0) {
-    const found = masterDepartments.find((d) => {
+    const byId = masterDepartments.find((d) => {
+      const dId = String(d['Dept Id'] || d.id || d.deptId || '').trim();
+      return dId.toLowerCase() === lower;
+    });
+    if (byId) {
+      return String(byId['Dept Id'] || byId.id || byId.deptId).trim();
+    }
+
+    const byName = masterDepartments.find((d) => {
       const dName = String(d.Name || d.name || '').toLowerCase().trim();
       const dShort = String(d['Short Name'] || d.shortName || '').toLowerCase().trim();
-      return (
-        dName === lower ||
-        (dName && (lower.includes(dName) || dName.includes(lower))) ||
-        (dShort && dShort === lower)
-      );
+      return (dName && dName === lower) || (dShort && dShort === lower);
     });
-    if (found) {
-      const dId = String(found['Dept Id'] || found.id || found.deptId || '').trim();
-      if (/^d\d+$/i.test(dId)) return dId.toUpperCase();
-      if (/^\d+$/.test(dId)) return `D${dId}`;
+    if (byName) {
+      return String(byName['Dept Id'] || byName.id || byName.deptId || '').trim();
     }
   }
 
-  // 5. Keyword substring matching
-  if (lower.includes('haem') || lower.includes('hem') || lower.includes('blood') || lower.includes('cbc')) return 'D1';
-  if (lower.includes('bio') || lower.includes('chem') || lower.includes('lft') || lower.includes('kft') || lower.includes('lipid')) return 'D2';
-  if (lower.includes('cpath') || lower.includes('path') || lower.includes('urine') || lower.includes('stool')) return 'D3';
-  if (lower.includes('sero') || lower.includes('immun') || lower.includes('widal') || lower.includes('elisa') || lower.includes('hiv') || lower.includes('hbsag')) return 'D4';
-  if (lower.includes('micro') || lower.includes('culture') || lower.includes('sensitiv')) return 'D5';
-  if (lower.includes('histo') || lower.includes('biopsy')) return 'D6';
-  if (lower.includes('cyto') || lower.includes('fnac') || lower.includes('pap')) return 'D7';
-  if (lower.includes('coag') || /\bpt\b/i.test(lower) || /\binr\b/i.test(lower) || /\baptt\b/i.test(lower)) return 'D8';
-  if (lower.includes('endo') || lower.includes('hormon') || lower.includes('thyroid') || /\b(t3|t4|tsh)\b/i.test(lower)) return 'D9';
-  if (lower.includes('mol') || /\bpcr\b/i.test(lower) || /\bdna\b/i.test(lower) || /\brna\b/i.test(lower)) return 'D10';
-
-  return 'D1';
+  // 2. Preserve original department value strictly verbatim (never add/strip 'D' or invent defaults)
+  return clean;
 };
 
 export const invalidateReportCache = (patientId) => {
@@ -515,16 +505,8 @@ export const getPatientReport = async (req, res, next) => {
         printPDFUrl = printPDFUrl + (printPDFUrl.includes('?') ? '&' : '?') + 'preview=true';
       }
     }
-    const applyHeaderFlag = (url, withHeader) => {
-      if (!url) return '';
-      const val = withHeader ? 'true' : 'false';
-      if (/([?&])addHeader=(true|false)/i.test(url)) {
-        return url.replace(/([?&]addHeader=)(true|false)/i, `$1${val}`);
-      }
-      return `${url}${url.includes('?') ? '&' : '?'}addHeader=${val}`;
-    };
-    const printPDFUrlWithHeader = applyHeaderFlag(printPDFUrl, true);
-    const printPDFUrlWithoutHeader = applyHeaderFlag(printPDFUrl, false);
+    const printPDFUrlWithHeader = printPDFUrl ? printPDFUrl.replace('addHeader=false', 'addHeader=true') : '';
+    const printPDFUrlWithoutHeader = printPDFUrl ? printPDFUrl.replace('addHeader=true', 'addHeader=false') : '';
     const printBarCodeUrls = Array.isArray(payload.printBarCodeUrls) ? payload.printBarCodeUrls : [];
 
     // Apply persisted soft-deleted and status overrides so deleted tests persist across page refreshes
@@ -574,11 +556,17 @@ export const getPatientReport = async (req, res, next) => {
     const deptMap = {};
     (masterDepartments || []).forEach((d) => {
       const id = String(d['Dept Id'] || d.id || d.deptId || '').trim().toLowerCase();
-      const noD = id.replace(/^d/i, '').trim();
       const name = String(d.Name || d.name || '').trim();
       if (id && name) {
         deptMap[id] = name;
-        if (noD) deptMap[noD] = name;
+      }
+    });
+    (masterDepartments || []).forEach((d) => {
+      const id = String(d['Dept Id'] || d.id || d.deptId || '').trim().toLowerCase();
+      const noD = id.replace(/^d/i, '').trim();
+      const name = String(d.Name || d.name || '').trim();
+      if (noD && name && !deptMap[noD]) {
+        deptMap[noD] = name;
       }
     });
 
@@ -617,7 +605,7 @@ export const getPatientReport = async (req, res, next) => {
       const rawUnit = String(r.unit || '').trim();
       const resolvedUnitName = resolveReadableUnit(rawUnit, unitMap);
 
-      const rawDept = String(r.deptName || r.deptId || '').trim();
+      const rawDept = String(r.deptName ?? r.deptId ?? '').trim();
       const resolvedDeptId = resolveDepartmentId(rawDept, masterDepartments);
       const resolvedDeptName = resolveReadableDept(rawDept, deptMap);
 
@@ -627,8 +615,9 @@ export const getPatientReport = async (req, res, next) => {
         unitId: rawUnit, // Retain underlying unit ID for API sync
         unitCode: rawUnit,
         unitName: resolvedUnitName,
-        deptName: resolvedDeptName || r.deptName || 'Haematology',
+        deptName: rawDept,
         deptId: resolvedDeptId,
+        deptDisplayName: resolvedDeptName || rawDept,
         ...(statusOverride ? { status: statusOverride, isDeleted: isDel } : {}),
         possibleCalculate: (
           r.possibleCalculate !== undefined ? toBoolFlag(r.possibleCalculate, false) :
@@ -787,7 +776,7 @@ export const getPatientReport = async (req, res, next) => {
           });
         }
       }
-      const rawTmplDept = String(t.deptName || t.department || '').trim();
+      const rawTmplDept = String(t.deptName ?? t.department ?? t.deptId ?? '').trim();
       const resolvedTmplDept = resolveReadableDept(rawTmplDept, deptMap);
 
       return {
@@ -795,9 +784,10 @@ export const getPatientReport = async (req, res, next) => {
         status: statusOverride || t.status || (isDel ? 'DELETED' : 'SAVED'),
         isDeleted: isDel,
         resultJsonParsed: parsed,
-        deptName: resolvedTmplDept || t.deptName || t.department || 'DEPT HAEMATOLOGY TESTS - Template',
-        department: resolvedTmplDept || t.department || 'DEPT HAEMATOLOGY TESTS - Template',
-        deptId: resolveDepartmentId(rawTmplDept || 'D1', masterDepartments),
+        deptName: rawTmplDept || t.deptName || t.department || '',
+        department: rawTmplDept || t.department || '',
+        deptId: resolveDepartmentId(rawTmplDept, masterDepartments),
+        deptDisplayName: resolvedTmplDept || rawTmplDept || t.department || '',
         possibleDownload: t.possibleDownload !== undefined
           ? toBoolFlag(t.possibleDownload, true)
           : true,
@@ -880,6 +870,7 @@ export const getPatientReport = async (req, res, next) => {
           totalBill: effectiveTotal > 0 ? effectiveTotal : patientTotal,
           discount: discountVal,
           roundoff: roundoffVal,
+          coupon: billing?.coupon || String(patient?.Coupon ?? patient?.coupon ?? '').trim(),
           paidBill: isPaid && paidAmount === 0 && effectiveTotal > 0 ? effectiveTotal : paidAmount,
           balance: effectiveDue,
           dueAmount: effectiveDue,
@@ -1079,7 +1070,7 @@ export const updateReport = async (req, res, next) => {
   try {
     const {
       profileName = '',
-      deptName = 'D1',
+      deptName = '',
       reportId,
       patientId,
       sampleId = '',
@@ -1161,16 +1152,34 @@ export const updateReport = async (req, res, next) => {
       }
     }
 
-    // Resolve Master IDs for method, and clinical unit name for unit/unitref, using in-memory cache/static maps
+    // Resolve Master IDs for method, department, and clinical unit using cached master catalogs
     let finalMethodId = String(method || '').trim();
-    let finalDeptId = resolveDepartmentId(req.body.deptId || deptName || 'D1');
+    const rawDeptInput = deptName ?? req.body.deptId ?? '';
+    const hasExplicitDept = Boolean(String(rawDeptInput).trim());
 
-    const masterDepts = cacheService.memoryStore?.get(CACHE_KEYS.DEPT_LIST)?.data || [];
-    const masterMethods = cacheService.memoryStore?.get(CACHE_KEYS.METHOD_LIST)?.data || [];
-    const masterUnits = cacheService.memoryStore?.get(CACHE_KEYS.UNIT_LIST)?.data || [];
+    let masterDepts =
+      cacheService.lastKnownStore?.get(CACHE_KEYS.DEPT_LIST)?.data ||
+      cacheService.cache?.get(CACHE_KEYS.DEPT_LIST) ||
+      [];
+    if (masterDepts.length === 0 && req.user?.upstreamSid) {
+      try {
+        masterDepts = (await cacheService.getList(CACHE_KEYS.DEPT_LIST, false, req.user.upstreamSid))?.data || [];
+      } catch (e) {
+        // fallback cleanly
+      }
+    }
+    const masterMethods =
+      cacheService.lastKnownStore?.get(CACHE_KEYS.METHOD_LIST)?.data ||
+      cacheService.cache?.get(CACHE_KEYS.METHOD_LIST) ||
+      [];
+    const masterUnits =
+      cacheService.lastKnownStore?.get(CACHE_KEYS.UNIT_LIST)?.data ||
+      cacheService.cache?.get(CACHE_KEYS.UNIT_LIST) ||
+      [];
+
+    let finalDeptId = resolveDepartmentId(rawDeptInput, masterDepts);
 
     try {
-      finalDeptId = resolveDepartmentId(req.body.deptId || deptName || 'D1', masterDepts);
 
       if (finalMethodId && masterMethods.length > 0) {
         const cleanM = finalMethodId.toLowerCase();
@@ -1213,8 +1222,8 @@ export const updateReport = async (req, res, next) => {
           if (!finalResultData) {
             finalResultData = String(existingRep.resultData || existingRep.ResultData || '').trim();
           }
-          if (finalDeptId === 'D1' && (existingRep.deptId || existingRep.deptName)) {
-            finalDeptId = resolveDepartmentId(existingRep.deptId || existingRep.deptName);
+          if (!hasExplicitDept && (existingRep.deptName || existingRep.deptId)) {
+            finalDeptId = resolveDepartmentId(existingRep.deptName ?? existingRep.deptId, masterDepts);
           }
           if (!finalUnitId) {
             finalUnitId = resolveUnitId(existingRep.unitId || existingRep.unitCode || existingRep.unitref || existingRep.unit || existingRep.unitName || '', masterUnits);
@@ -2059,11 +2068,10 @@ export const streamReportPdf = async (req, res, next) => {
     }
 
     const wantsHeader = String(addHeader).toLowerCase() === 'true';
-    const headerVal = wantsHeader ? 'true' : 'false';
-    if (/([?&])addHeader=(true|false)/i.test(pdfUrl)) {
-      pdfUrl = pdfUrl.replace(/([?&]addHeader=)(true|false)/i, `$1${headerVal}`);
+    if (/[?&]addHeader=(true|false)/i.test(pdfUrl)) {
+      pdfUrl = pdfUrl.replace(/([?&])addHeader=(true|false)/i, `$1addHeader=${wantsHeader}`);
     } else {
-      pdfUrl = `${pdfUrl}${pdfUrl.includes('?') ? '&' : '?'}addHeader=${headerVal}`;
+      pdfUrl = `${pdfUrl}${pdfUrl.includes('?') ? '&' : '?'}addHeader=${wantsHeader}`;
     }
 
     // Append &preview=true so browser previews PDF directly without downloading

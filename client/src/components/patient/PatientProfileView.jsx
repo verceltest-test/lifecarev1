@@ -43,8 +43,11 @@ import { useMaster } from '../../context/context.master.jsx';
 import { useAuth } from '../../context/context.auth.jsx';
 import { groupInvestigationsIntoLots, getBranchDisplayName } from '../../utils/labTestUtils.js';
 import PatientEmrHistory from './PatientEmrHistory.jsx';
+import HeaderPrintSplitButton from '../common/HeaderPrintSplitButton.jsx';
+import { isFeatureEnabled } from '../../config/labConfig.js';
 import ReportActivityLog from './ReportActivityLog.jsx';
 import PatientJourneyTimeline from './PatientJourneyTimeline.jsx';
+import CouponCodeControl from '../billing/CouponCodeControl.jsx';
 
 const formatGender = (raw) => {
   const s = String(raw || '').trim().toLowerCase();
@@ -73,28 +76,14 @@ export default function PatientProfileView({
   onEditPatient,
   onDeletePatient,
   onEditBill,
+  onDeleteBill,
+  onCouponUpdated,
   onTrackJourney,
   onOpenApproval,
 }) {
   const [activeTab, setActiveTab] = useState('tests'); // 'tests' | 'timeline' | 'deposits'
-  const [showReportDropdown, setShowReportDropdown] = useState(false);
   const [showWhatsAppDropdown, setShowWhatsAppDropdown] = useState(false);
   const [journeyData, setJourneyData] = useState(null);
-  const reportDropdownRef = useRef(null);
-  const whatsAppDropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleOutsideClick = (e) => {
-      if (reportDropdownRef.current && !reportDropdownRef.current.contains(e.target)) {
-        setShowReportDropdown(false);
-      }
-      if (whatsAppDropdownRef.current && !whatsAppDropdownRef.current.contains(e.target)) {
-        setShowWhatsAppDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
 
   if (!patient) {
     return (
@@ -323,7 +312,7 @@ export default function PatientProfileView({
                 <Edit className="w-3.5 h-3.5" />
                 <span>Edit</span>
               </button>
-              {onDeletePatient && (
+              {isFeatureEnabled('deletePatient') && onDeletePatient && (
                 <button
                   type="button"
                   onClick={() => onDeletePatient(patient)}
@@ -345,15 +334,17 @@ export default function PatientProfileView({
                 {patient.slNo || patient.barcode || '-'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
-              title="Print Specimen Tube Barcode Labels"
-            >
-              <Printer className="w-3.5 h-3.5 text-purple-600" />
-              <span>Print Label</span>
-            </button>
+            {isFeatureEnabled('printBarcode') && onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
+                title="Print Specimen Tube Barcode Labels"
+              >
+                <Printer className="w-3.5 h-3.5 text-purple-600" />
+                <span>Print Label</span>
+              </button>
+            )}
           </div>
 
           {/* Demographic Rows matching Screenshot 2 */}
@@ -371,7 +362,7 @@ export default function PatientProfileView({
               <Phone className="w-4 h-4 text-sky-600 shrink-0" />
               <span className="font-semibold text-slate-500 w-28 shrink-0">Mobile:</span>
               <span className="font-semibold text-slate-800">{patient.mobile || '-'}</span>
-              {patient.mobile && (onOpenWhatsAppModal || onSendWhatsApp) && (
+              {isFeatureEnabled('whatsappHub') && patient.mobile && (onOpenWhatsAppModal || onSendWhatsApp) && (
                 <button
                   type="button"
                   onClick={() =>
@@ -468,20 +459,22 @@ export default function PatientProfileView({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onTrackJourney) {
-                    onTrackJourney();
-                  } else {
-                    setActiveTab('timeline');
-                  }
-                }}
-                className="text-[11px] text-blue-600 hover:text-blue-800 font-bold hover:underline cursor-pointer inline-flex items-center gap-1 shrink-0"
-                title="View 10-Stage Flipkart-style diagnostic journey"
-              >
-                <span>Track 10-Stage Journey →</span>
-              </button>
+              {isFeatureEnabled('tenStageJourney') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onTrackJourney) {
+                      onTrackJourney();
+                    } else {
+                      setActiveTab('timeline');
+                    }
+                  }}
+                  className="text-[11px] text-blue-600 hover:text-blue-800 font-bold hover:underline cursor-pointer inline-flex items-center gap-1 shrink-0"
+                  title="View 10-Stage Flipkart-style diagnostic journey"
+                >
+                  <span>Track 10-Stage Journey →</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -513,90 +506,92 @@ export default function PatientProfileView({
         </div>
 
         {/* Dedicated WhatsApp Dispatch Center Card (Under Patient Profile & Report Status) */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
-                <MessageSquare className="w-3.5 h-3.5" />
+        {isFeatureEnabled('whatsappHub') && (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="text-xs font-bold text-slate-800 truncate">
+                  WhatsApp Dispatch
+                </h4>
+                <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
+                  4 Channels
+                </span>
               </div>
-              <h4 className="text-xs font-bold text-slate-800 truncate">
-                WhatsApp Dispatch
-              </h4>
-              <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                4 Channels
-              </span>
+
+              {onOpenWhatsAppModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWhatsAppModal('patientReportMsg')}
+                  className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <span>Hub & Preview →</span>
+                </button>
+              )}
             </div>
 
-            {onOpenWhatsAppModal && (
+            {/* 4 Separate Channel Buttons in 2x2 Grid */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => onOpenWhatsAppModal('patientReportMsg')}
-                className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                onClick={() =>
+                  onSendWhatsApp
+                    ? onSendWhatsApp('onboardingMsg')
+                    : onOpenWhatsAppModal && onOpenWhatsAppModal('onboardingMsg')
+                }
+                className="flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
+                title="Dispatches welcome greetings, patient ID & barcode (sendType=onboardingMsg)"
               >
-                <span>Hub & Preview →</span>
+                <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span className="truncate">1. Onboarding</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  onSendWhatsApp
+                    ? onSendWhatsApp('patientReportMsg')
+                    : onOpenWhatsAppModal && onOpenWhatsAppModal('patientReportMsg')
+                }
+                className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
+                title="Dispatches official diagnostic PDF report link to patient (sendType=patientReportMsg)"
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">2. Patient</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onSendWhatsApp
+                    ? onSendWhatsApp('doctorReportMsg')
+                    : onOpenWhatsAppModal && onOpenWhatsAppModal('doctorReportMsg')
+                }
+                className="flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
+                title="Dispatches diagnostic findings & report to referring doctor (sendType=doctorReportMsg)"
+              >
+                <Stethoscope className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span className="truncate">3. Doctor</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onSendWhatsApp
+                    ? onSendWhatsApp('agentReportMsg')
+                    : onOpenWhatsAppModal && onOpenWhatsAppModal('agentReportMsg')
+                }
+                className="flex items-center justify-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
+                title="Dispatches report copy & collection update to referral partner (sendType=agentReportMsg)"
+              >
+                <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                <span className="truncate">4. Partner</span>
+              </button>
+            </div>
           </div>
-
-          {/* 4 Separate Channel Buttons in 2x2 Grid */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                onSendWhatsApp
-                  ? onSendWhatsApp('onboardingMsg')
-                  : onOpenWhatsAppModal && onOpenWhatsAppModal('onboardingMsg')
-              }
-              className="flex items-center justify-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
-              title="Dispatches welcome greetings, patient ID & barcode (sendType=onboardingMsg)"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span className="truncate">1. Onboarding</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onSendWhatsApp
-                  ? onSendWhatsApp('patientReportMsg')
-                  : onOpenWhatsAppModal && onOpenWhatsAppModal('patientReportMsg')
-              }
-              className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
-              title="Dispatches official diagnostic PDF report link to patient (sendType=patientReportMsg)"
-            >
-              <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate">2. Patient</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onSendWhatsApp
-                  ? onSendWhatsApp('doctorReportMsg')
-                  : onOpenWhatsAppModal && onOpenWhatsAppModal('doctorReportMsg')
-              }
-              className="flex items-center justify-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
-              title="Dispatches diagnostic findings & report to referring doctor (sendType=doctorReportMsg)"
-            >
-              <Stethoscope className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="truncate">3. Doctor</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onSendWhatsApp
-                  ? onSendWhatsApp('agentReportMsg')
-                  : onOpenWhatsAppModal && onOpenWhatsAppModal('agentReportMsg')
-              }
-              className="flex items-center justify-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200/80 font-bold text-[11px] py-2 px-2 rounded-xl transition-all active:scale-95 cursor-pointer shadow-2xs"
-              title="Dispatches report copy & collection update to referral partner (sendType=agentReportMsg)"
-            >
-              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-              <span className="truncate">4. Partner</span>
-            </button>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* RIGHT COLUMN: Quick Actions, Financial Summary, Tests/Journey/Deposits Tabs (8 cols) */}
@@ -639,78 +634,19 @@ export default function PatientProfileView({
                 <span className="truncate">{isSampleReceived ? 'Sample Received ✓' : 'Receive Sample'}</span>
               </button>
 
-              {/* View Report Split Button (Defaults to Without Header; dropdown offers With / Without Header) */}
-              <div className="relative" ref={reportDropdownRef}>
-                <div className="flex rounded-xl shadow-xs overflow-hidden h-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowReportDropdown(false);
-                      if (onPrintReport) onPrintReport(false);
-                      else if (onFillResults) onFillResults();
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1.5 bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold text-xs py-2.5 px-3 transition-all cursor-pointer truncate outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                    title="View Report PDF (Without Header - Default)"
-                  >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">View Report</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowReportDropdown((prev) => !prev)}
-                    className="px-2.5 bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs flex items-center justify-center border-l border-teal-500/50 cursor-pointer transition-colors outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                    title="View Report Options (With / Without Header)"
-                    aria-label="View Report Header Options"
-                  >
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showReportDropdown ? 'rotate-180' : ''}`} />
-                  </button>
-                </div>
-
-                {showReportDropdown && (
-                  <div
-                    className="absolute right-0 top-full mt-1.5 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl z-40 p-2 space-y-1 animate-in fade-in zoom-in-95 duration-150 text-xs"
-                    onClick={() => setShowReportDropdown(false)}
-                  >
-                    <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 flex items-center justify-between">
-                      <span>Report Print Mode</span>
-                      <span className="font-mono text-teal-600">addHeader</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => (onPrintReport ? onPrintReport(false) : onFillResults && onFillResults())}
-                      className="w-full text-left px-2.5 py-2 hover:bg-teal-50 text-slate-700 hover:text-teal-900 rounded-xl flex items-center gap-2.5 font-medium cursor-pointer transition-colors"
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
-                        <FileText className="w-3.5 h-3.5 text-teal-600" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-xs text-slate-900">View Without Header</span>
-                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-teal-100 text-teal-800">
-                            Default
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 font-mono block">addHeader=false</span>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => (onPrintReport ? onPrintReport(true) : onFillResults && onFillResults())}
-                      className="w-full text-left px-2.5 py-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 rounded-xl flex items-center gap-2.5 font-medium cursor-pointer transition-colors"
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-                        <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      </div>
-                      <div>
-                        <span className="font-bold block text-xs text-slate-900">View With Header</span>
-                        <span className="text-[10px] text-slate-400 font-mono">addHeader=true</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-              </div>
+              {/* View Report (Defaults to Without Header addHeader=false, with arrow menu) */}
+              <HeaderPrintSplitButton
+                label="View Report"
+                icon={FileText}
+                modeTitle="REPORT PRINT MODE"
+                color="teal"
+                size="md"
+                align="right"
+                title="View Report PDF (Without Header - Default)"
+                onSelect={(withHeader) =>
+                  onPrintReport ? onPrintReport(withHeader) : onFillResults && onFillResults()
+                }
+              />
             </div>
 
             {/* Row 2: Payment Collection | Billing | Discount */}
@@ -726,16 +662,17 @@ export default function PatientProfileView({
                 <span className="truncate">Payment Collection</span>
               </button>
 
-              {/* Billing */}
-              <button
-                type="button"
-                onClick={onPrintInvoice}
-                className="flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold text-xs py-2.5 px-3 rounded-xl shadow-xs transition-all cursor-pointer outline-none focus:outline-none select-none [-webkit-tap-highlight-color:transparent]"
-                title="View official Diagnostic Billing & Invoice panel"
-              >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Billing</span>
-              </button>
+              {/* Billing (Defaults to Without Header addHeader=false, with arrow menu) */}
+              <HeaderPrintSplitButton
+                label="Billing"
+                icon={Printer}
+                modeTitle="BILL PRINT MODE"
+                color="amber"
+                size="md"
+                align="right"
+                title="View Diagnostic Billing & Invoice (Without Header - Default)"
+                onSelect={(withHeader) => onPrintInvoice && onPrintInvoice(withHeader)}
+              />
 
               {/* Discount */}
               <button
@@ -786,7 +723,8 @@ export default function PatientProfileView({
               )}
 
               {/* WhatsApp Split Button with Message Type Dropdown */}
-              <div className="relative" ref={whatsAppDropdownRef}>
+              {isFeatureEnabled('whatsappHub') && (
+                <div className="relative">
                 <div className="flex rounded-xl shadow-xs overflow-hidden h-full">
                   <button
                     type="button"
@@ -906,6 +844,7 @@ export default function PatientProfileView({
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
         </div>
@@ -916,15 +855,29 @@ export default function PatientProfileView({
             <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
               <span>💳</span> Financial Summary
             </div>
-            {onEditBill && (
-              <button
-                type="button"
-                onClick={onEditBill}
-                className="p-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 hover:border-blue-600 rounded-lg shadow-2xs transition-all cursor-pointer active:scale-95"
-                title="Edit bill particulars and rates (BILLUPDATE)"
-              >
-                <Edit className="w-4 h-4" />
-              </button>
+            {(onEditBill || onDeleteBill) && (
+              <div className="flex items-center gap-1.5">
+                {onEditBill && (
+                  <button
+                    type="button"
+                    onClick={onEditBill}
+                    className="p-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 hover:border-blue-600 rounded-lg shadow-2xs transition-all cursor-pointer active:scale-95"
+                    title="Edit bill particulars and rates (BILLUPDATE)"
+                  >
+                    <Edit className="w-4 h-4" />
+                  </button>
+                )}
+                {onDeleteBill && (
+                  <button
+                    type="button"
+                    onClick={onDeleteBill}
+                    className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 rounded-lg shadow-2xs transition-all cursor-pointer active:scale-95"
+                    title="Delete patient bill (BILLDELETE)"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -981,6 +934,15 @@ export default function PatientProfileView({
               </div>
             </div>
           </div>
+
+          {/* Coupon Code Control (toggled by enableCoupon in client/lab.config.json) */}
+          {isFeatureEnabled('enableCoupon') && (
+            <CouponCodeControl
+              patientId={pid}
+              currentCoupon={patient?.coupon || patient?.Coupon || ''}
+              onUpdated={onCouponUpdated}
+            />
+          )}
         </div>
 
         {/* Tests & Deposits Tabbed Section */}
@@ -1000,17 +962,19 @@ export default function PatientProfileView({
                 <span>Tests ({reports.length})</span>
               </button>
 
-              <button
-                onClick={() => setActiveTab('timeline')}
-                className={`py-2 px-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'timeline'
-                    ? 'border-indigo-600 text-indigo-700 bg-white font-bold'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Activity className="w-3.5 h-3.5 text-blue-600" />
-                <span>10-Stage Workflow Journey</span>
-              </button>
+              {isFeatureEnabled('tenStageJourney') && (
+                <button
+                  onClick={() => setActiveTab('timeline')}
+                  className={`py-2 px-3 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    activeTab === 'timeline'
+                      ? 'border-indigo-600 text-indigo-700 bg-white font-bold'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Activity className="w-3.5 h-3.5 text-blue-600" />
+                  <span>10-Stage Workflow Journey</span>
+                </button>
+              )}
 
               <button
                 onClick={() => setActiveTab('deposits')}
@@ -1273,7 +1237,7 @@ export default function PatientProfileView({
           )}
 
           {/* Tab 3: 10-Stage Journey Timeline (Flipkart Order Tracking Style) */}
-          {activeTab === 'timeline' && (
+          {isFeatureEnabled('tenStageJourney') && activeTab === 'timeline' && (
             <div className="p-3 bg-slate-50/50">
               <PatientJourneyTimeline
                 patient={patient}
@@ -1290,17 +1254,17 @@ export default function PatientProfileView({
         </div>
       </div>
 
-      {/* BOTTOM SECTION: Patient EMR History & Report Activity Log (Restricted for Branch) */}
-      {(canViewPatientEmr || canViewPatientLogs) && (
+      {/* BOTTOM SECTION: Patient EMR History & Report Activity Log */}
+      {((isFeatureEnabled('patientEmr') && canViewPatientEmr) || (isFeatureEnabled('activityLog') && canViewPatientLogs)) && (
         <div className="lg:col-span-12 space-y-4 pt-1">
-          {canViewPatientEmr && (
+          {isFeatureEnabled('patientEmr') && canViewPatientEmr && (
             <PatientEmrHistory
               patientId={pid}
               currentPatient={patient}
             />
           )}
 
-          {canViewPatientLogs && (
+          {isFeatureEnabled('activityLog') && canViewPatientLogs && (
             <ReportActivityLog
               patientId={pid}
             />

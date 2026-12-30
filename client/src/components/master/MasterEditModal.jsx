@@ -24,6 +24,7 @@ import {
 export const VOWEL_OPTIONS = ['FLURD', 'CLOT', 'EDTA', 'CITRT', 'URINE', 'STOOL', '-'];
 export const DEFAULT_VOWEL = 'CITRT';
 
+const BASE_ACCESS_LEVELS = ['Super', 'Office', 'Branch', 'Technician', 'Settings', 'Microbiology User'];
 const EXCLUDED_ACCESS_ROLES = new Set(['doctor', 'receptionist']);
 const isExcludedAccessRole = (val) => EXCLUDED_ACCESS_ROLES.has(String(val || '').trim().toLowerCase());
 
@@ -285,10 +286,22 @@ export default function MasterEditModal({
   const [testSearch, setTestSearch] = useState('');
   const [profileSearch, setProfileSearch] = useState('');
 
-  // Access levels strictly from Master Catalog (USER_LIST / accessLevels), excluding Doctor & Receptionist
+  // Access levels: standard staff roles (Super, Office, Branch, Technician, Settings, Microbiology User) + any extra roles from AWS USER_LIST, excluding Doctor & Receptionist
   const availableAccessRoles = useMemo(() => {
     const seen = new Map();
     const addRole = (rawVal) => {
+      if (rawVal && typeof rawVal === 'object') {
+        addRole(
+          rawVal.accessType ||
+          rawVal.access ||
+          rawVal.accessLevel ||
+          rawVal.role ||
+          rawVal.Name ||
+          rawVal.name ||
+          rawVal.label
+        );
+        return;
+      }
       const clean = String(rawVal ?? '').trim();
       if (!clean || isExcludedAccessRole(clean)) return;
       const lower = clean.toLowerCase();
@@ -297,6 +310,8 @@ export default function MasterEditModal({
       }
     };
 
+    BASE_ACCESS_LEVELS.forEach(addRole);
+
     if (Array.isArray(accessLevels)) {
       accessLevels.forEach(addRole);
     }
@@ -304,18 +319,18 @@ export default function MasterEditModal({
     if (Array.isArray(users)) {
       users.forEach((u) => {
         if (!u || typeof u !== 'object') return;
-        let parsedAccess = u.accessPermissionJson;
+        const parsedAccess = u.accessPermissionJson;
         if (parsedAccess) {
           try {
             const parsed = typeof parsedAccess === 'string' ? JSON.parse(parsedAccess) : parsedAccess;
-            addRole(parsed?.accessType || parsed?.access || (typeof parsed === 'string' ? parsed : ''));
-          } catch (e) {
+            addRole(parsed?.accessType || parsed?.access || parsed?.accessLevel || (typeof parsed === 'string' ? parsed : ''));
+          } catch {
             if (typeof parsedAccess === 'string' && !parsedAccess.trim().startsWith('{')) {
               addRole(parsedAccess);
             }
           }
         }
-        addRole(u.accessType || u.access || u.role);
+        addRole(u.accessType || u.access || u.accessLevel || u.role || u.userType);
       });
     }
 
@@ -433,7 +448,7 @@ export default function MasterEditModal({
         TEST_ID: getExistingOrNextId(['Test Id', 'testId', 'id'], 'TEST_LIST', tests),
         TEST_NAME: item?.Name || item?.name || '',
         TEST_SHORT_NAME: item?.['Short Name'] || item?.shortName || '',
-        TEST_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || 'D1',
+        TEST_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || '1',
         TEST_SAMPLE: existingSample || samples[0]?.Name || samples[0]?.name || '',
         TEST_VOWEL: item?.Vowel || item?.vowel || item?.TEST_VOWEL || DEFAULT_VOWEL,
         TEST_METHOD_ID: item?.['Method Id'] || item?.methodId || methods[0]?.['Method Id'] || 'M1',
@@ -464,7 +479,7 @@ export default function MasterEditModal({
         PROFILE_NAME: item?.Name || item?.name || '',
         PROFILE_SHORT_NAME: (item?.['Short Name'] || item?.shortName || item?.PROFILE_SHORT_NAME || '').slice(0, 10),
         PROFILE_VOWEL: item?.Vowel || item?.vowel || item?.PROFILE_VOWEL || DEFAULT_VOWEL,
-        PROFILE_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || 'D1',
+        PROFILE_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || '1',
         PROFILE_STATUS: item?.Status || item?.status || 'Active',
         PROFILE_RATE: item?.Rate || item?.rate || '',
         PROFILE_RATE1: item?.Rate1 || item?.rate1 || '',
@@ -475,7 +490,7 @@ export default function MasterEditModal({
       setFormData({
         PKG_ID: getExistingOrNextId(['Package Id', 'packageId', 'id'], 'PKG_LIST', packages),
         PKG_NAME: item?.Name || item?.name || '',
-        PKG_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || 'D1',
+        PKG_DEPTID: item?.['Dept Id'] || item?.deptId || departments[0]?.['Dept Id'] || '1',
         PKG_STATUS: item?.Status || item?.status || 'Active',
         PKG_RATE: item?.Rate || item?.rate || '',
         PKG_RATE1: item?.Rate1 || item?.rate1 || '',
@@ -553,7 +568,7 @@ export default function MasterEditModal({
         }
       }
       if (!currentAccess) {
-        currentAccess = item?.accessType || item?.access || item?.role || '';
+        currentAccess = item?.accessType || item?.access || item?.accessLevel || item?.role || '';
       }
       if (isExcludedAccessRole(currentAccess)) {
         currentAccess = '';
@@ -704,7 +719,7 @@ export default function MasterEditModal({
       if (category === 'users') {
         const chosenAccess = String(formData.access || '').trim();
         if (!chosenAccess || isExcludedAccessRole(chosenAccess)) {
-          throw new Error('Please select a valid Access Level from the Master Catalog.');
+          throw new Error('Please select a valid Access Level (Super, Office, Branch, Technician, Settings, or Microbiology User).');
         }
       }
 

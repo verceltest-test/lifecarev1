@@ -25,7 +25,6 @@ export default function AwsReportViewer({
   title,
   refreshKey,
 }) {
-  const wantsHeader = addHeader === true;
   const cleanPid = normalizePatientId(patientId || _patient?.patientId || _patient?.slNo);
   const [reportPdfUrl, setReportPdfUrl] = useState('');
   const [loading, setLoading] = useState(true);
@@ -37,7 +36,7 @@ export default function AwsReportViewer({
       if (!cleanPid) return;
       setError('');
       if (!forceFetch) {
-        const immediate = extractDirectReportPdfUrl(_patient || cleanPid, { addHeader: wantsHeader, targetUrl: directUrl });
+        const immediate = extractDirectReportPdfUrl(_patient || cleanPid, { addHeader, targetUrl: directUrl });
         if (immediate) {
           setReportPdfUrl(immediate);
           setLoading(true);
@@ -47,7 +46,7 @@ export default function AwsReportViewer({
       setLoading(true);
       try {
         const resolved = await resolveDirectPdfUrl('report', _patient || cleanPid, {
-          addHeader: wantsHeader,
+          addHeader,
           directUrl: forceFetch ? '' : directUrl,
           forceFetch,
         });
@@ -57,7 +56,7 @@ export default function AwsReportViewer({
         setError(err.response?.data?.Message || err.message || 'Unable to load report PDF');
       }
     },
-    [cleanPid, _patient, directUrl, wantsHeader]
+    [cleanPid, _patient, addHeader, directUrl]
   );
 
   useEffect(() => {
@@ -77,7 +76,7 @@ export default function AwsReportViewer({
     if (reportPdfUrl) {
       window.open(reportPdfUrl, '_blank', 'noopener,noreferrer');
     } else {
-      openReportPdf(cleanPid, { addHeader: wantsHeader, preview: true });
+      openReportPdf(cleanPid, { addHeader, preview: true });
     }
   };
 
@@ -90,7 +89,7 @@ export default function AwsReportViewer({
       return;
     }
     if (!cleanPid) return;
-    window.open(getReportPdfUrl(cleanPid, { addHeader: wantsHeader, download: true }), '_blank', 'noopener,noreferrer');
+    window.open(getReportPdfUrl(cleanPid, { addHeader, download: true }), '_blank', 'noopener,noreferrer');
   };
 
   const handleOpenExternal = () => {
@@ -98,7 +97,7 @@ export default function AwsReportViewer({
       window.open(reportPdfUrl, '_blank', 'noopener,noreferrer');
       return;
     }
-    openReportPdf(_patient || cleanPid, { addHeader: wantsHeader, targetUrl: directUrl });
+    openReportPdf(_patient || cleanPid, { addHeader, targetUrl: directUrl });
   };
 
   return (

@@ -1,30 +1,30 @@
 import axios from 'axios';
 import { LAB_CONFIG } from '../config/labConfig.js';
 
-// Helper to reliably get the API base URL across localhost and production (driven by lab.config.json or VITE_API_BASE_URL)
+// Strictly resolve API base URL from client/lab.config.json (or explicit VITE_API_BASE_URL), throwing on missing config
 export const getApiBaseUrl = () => {
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  const envUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_BASE_URL : undefined;
   const isLocalhost =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   if (isLocalhost) {
-    if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-      return envUrl.trim().replace(/\/+$/, '');
-    }
     if (LAB_CONFIG.localApiBaseUrl) {
       return LAB_CONFIG.localApiBaseUrl;
     }
-    return 'http://localhost:5000';
+    if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
+      return envUrl.trim().replace(/\/+$/, '');
+    }
+    throw new Error('[API] Missing localApiBaseUrl / localPort in client/lab.config.json');
   }
 
-  if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-    return envUrl.trim().replace(/\/+$/, '');
-  }
   if (LAB_CONFIG.apiBaseUrl) {
     return LAB_CONFIG.apiBaseUrl;
   }
-  return 'https://newlifecaremdnserver.onrender.com';
+  if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
+  throw new Error('[API] Missing apiBaseUrl in client/lab.config.json');
 };
 
 export const API_BASE_URL = getApiBaseUrl();
@@ -63,8 +63,19 @@ export const normalizePatientId = (raw) => {
     : `P${rawPid}`;
 };
 
+export const applyHeaderQueryParam = (url, addHeader = false) => {
+  if (!url) return '';
+  const str = String(url).trim();
+  if (!str) return '';
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
+  if (/[?&]addHeader=(true|false)/i.test(str)) {
+    return str.replace(/([?&])addHeader=(true|false)/i, `$1addHeader=${wantsHeader}`);
+  }
+  return `${str}${str.includes('?') ? '&' : '?'}addHeader=${wantsHeader}`;
+};
+
 export const extractDirectReportPdfUrl = (patientIdOrObj, { addHeader = false, targetUrl = '' } = {}) => {
-  const wantsHeader = addHeader === true;
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
   let target = targetUrl || '';
   if (!target && patientIdOrObj && typeof patientIdOrObj === 'object') {
     target = (wantsHeader
@@ -75,17 +86,11 @@ export const extractDirectReportPdfUrl = (patientIdOrObj, { addHeader = false, t
       || '';
   }
   if (!target) return '';
-  let directUrl = ensurePreviewUrl(target);
-  if (/([?&])addHeader=(true|false)/i.test(directUrl)) {
-    directUrl = directUrl.replace(/([?&]addHeader=)(true|false)/i, `$1${wantsHeader ? 'true' : 'false'}`);
-  } else {
-    const sep = directUrl.includes('?') ? '&' : '?';
-    directUrl = `${directUrl}${sep}addHeader=${wantsHeader ? 'true' : 'false'}`;
-  }
-  return directUrl;
+  return applyHeaderQueryParam(ensurePreviewUrl(target), wantsHeader);
 };
 
-export const extractDirectBillingPdfUrl = (patientIdOrObj, { targetUrl = '' } = {}) => {
+export const extractDirectBillingPdfUrl = (patientIdOrObj, { addHeader = false, targetUrl = '' } = {}) => {
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
   let target = targetUrl || '';
   if (!target && patientIdOrObj && typeof patientIdOrObj === 'object') {
     target = patientIdOrObj.billUrl
@@ -95,7 +100,7 @@ export const extractDirectBillingPdfUrl = (patientIdOrObj, { targetUrl = '' } = 
       || patientIdOrObj.url
       || '';
   }
-  return target ? ensurePreviewUrl(target) : '';
+  return target ? applyHeaderQueryParam(ensurePreviewUrl(target), wantsHeader) : '';
 };
 
 /**
@@ -103,15 +108,14 @@ export const extractDirectBillingPdfUrl = (patientIdOrObj, { targetUrl = '' } = 
  * or fetches it via JSON without using stale cache.
  */
 export const resolveDirectPdfUrl = async (kind, patientIdOrObj, { addHeader = false, directUrl = '', forceFetch = false } = {}) => {
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
   const cleanPid = typeof patientIdOrObj === 'object'
     ? normalizePatientId(patientIdOrObj?.patientId || patientIdOrObj?.slNo || patientIdOrObj?.id)
     : normalizePatientId(patientIdOrObj);
 
-  const wantsHeader = addHeader === true;
-
   if (!forceFetch) {
     const immediate = kind === 'bill'
-      ? extractDirectBillingPdfUrl(patientIdOrObj, { targetUrl: directUrl })
+      ? extractDirectBillingPdfUrl(patientIdOrObj, { addHeader: wantsHeader, targetUrl: directUrl })
       : extractDirectReportPdfUrl(patientIdOrObj, { addHeader: wantsHeader, targetUrl: directUrl });
     if (immediate) return immediate;
   }
@@ -119,9 +123,12 @@ export const resolveDirectPdfUrl = async (kind, patientIdOrObj, { addHeader = fa
   if (!cleanPid) return '';
 
   const endpoint = kind === 'bill' ? '/billing/pdf' : '/reports/pdf';
-  const params = kind === 'bill'
-    ? { patientId: cleanPid, preview: 'true', json: 'true' }
-    : { patientId: cleanPid, addHeader: String(wantsHeader), preview: 'true', json: 'true' };
+  const params = {
+    patientId: cleanPid,
+    addHeader: String(wantsHeader),
+    preview: 'true',
+    json: 'true',
+  };
 
   const res = await api.get(endpoint, { params });
   const rawUrl = kind === 'bill'
@@ -130,12 +137,12 @@ export const resolveDirectPdfUrl = async (kind, patientIdOrObj, { addHeader = fa
 
   if (rawUrl) {
     return kind === 'bill'
-      ? ensurePreviewUrl(rawUrl)
+      ? extractDirectBillingPdfUrl(rawUrl, { addHeader: wantsHeader, targetUrl: rawUrl })
       : extractDirectReportPdfUrl(rawUrl, { addHeader: wantsHeader, targetUrl: rawUrl });
   }
 
   return kind === 'bill'
-    ? getBillingPdfUrl(cleanPid, { preview: true })
+    ? getBillingPdfUrl(cleanPid, { addHeader: wantsHeader, preview: true })
     : getReportPdfUrl(cleanPid, { addHeader: wantsHeader, preview: true });
 };
 
@@ -147,9 +154,10 @@ export const getReportPdfUrl = (patientId, { addHeader = false, download = false
   const cleanPid = normalizePatientId(patientId);
   const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('lis_auth_token') || localStorage.getItem('token'))) || '';
   const base = getApiBaseUrl();
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
   const params = new URLSearchParams();
   if (cleanPid) params.append('patientId', cleanPid);
-  params.append('addHeader', String(addHeader === true));
+  params.append('addHeader', String(wantsHeader));
   if (download) {
     params.append('download', 'true');
   } else if (preview) {
@@ -162,13 +170,15 @@ export const getReportPdfUrl = (patientId, { addHeader = false, download = false
 /**
  * Constructs the fully-qualified URL for the official billing/invoice PDF endpoint.
  */
-export const getBillingPdfUrl = (patientId, { download = false, preview = true } = {}) => {
+export const getBillingPdfUrl = (patientId, { addHeader = false, download = false, preview = true } = {}) => {
   if (!patientId) return '';
   const cleanPid = normalizePatientId(patientId);
   const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('lis_auth_token') || localStorage.getItem('token'))) || '';
   const base = getApiBaseUrl();
+  const wantsHeader = addHeader === true || String(addHeader).toLowerCase() === 'true';
   const params = new URLSearchParams();
   if (cleanPid) params.append('patientId', cleanPid);
+  params.append('addHeader', String(wantsHeader));
   if (download) {
     params.append('download', 'true');
   } else if (preview) {
@@ -180,11 +190,10 @@ export const getBillingPdfUrl = (patientId, { download = false, preview = true }
 
 /**
  * Opens the official AWS report PDF in a new tab directly.
- * Appends &preview=true so the browser opens and previews the PDF instantly without downloading or caching.
- * If target URL comes in the API response, redirects directly to it in a new tab.
+ * Defaults to Without Header (addHeader=false) unless explicitly requested.
  */
 export const openReportPdf = (patientIdOrObj, options = {}) => {
-  const wantsHeader = options?.addHeader === true;
+  const wantsHeader = options?.addHeader === true || String(options?.addHeader).toLowerCase() === 'true';
   const cleanPid = typeof patientIdOrObj === 'object'
     ? normalizePatientId(patientIdOrObj?.patientId || patientIdOrObj?.slNo || patientIdOrObj?.id)
     : normalizePatientId(patientIdOrObj);
@@ -202,24 +211,25 @@ export const openReportPdf = (patientIdOrObj, options = {}) => {
   if (!cleanPid) return;
 
   const fallbackUrl = getReportPdfUrl(cleanPid, {
+    ...options,
     addHeader: wantsHeader,
     preview: true,
-    ...options,
   });
   window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
 };
 
 /**
  * Opens the official AWS billing invoice PDF in a new tab directly.
- * Appends &preview=true so the browser opens and previews the invoice instantly without downloading or caching.
- * If target URL comes in the API response, redirects directly to it in a new tab.
+ * Defaults to Without Header (addHeader=false) unless explicitly requested.
  */
 export const openBillingPdf = (patientIdOrObj, options = {}) => {
+  const wantsHeader = options?.addHeader === true || String(options?.addHeader).toLowerCase() === 'true';
   const cleanPid = typeof patientIdOrObj === 'object'
     ? normalizePatientId(patientIdOrObj?.patientId || patientIdOrObj?.slNo || patientIdOrObj?.id)
     : normalizePatientId(patientIdOrObj);
 
   const directAwsUrl = extractDirectBillingPdfUrl(patientIdOrObj, {
+    addHeader: wantsHeader,
     targetUrl: options?.targetUrl || options?.billUrl || options?.invoiceUrl || '',
   });
 
@@ -230,7 +240,11 @@ export const openBillingPdf = (patientIdOrObj, options = {}) => {
 
   if (!cleanPid) return;
 
-  const fallbackUrl = getBillingPdfUrl(cleanPid, { preview: true, ...options });
+  const fallbackUrl = getBillingPdfUrl(cleanPid, {
+    ...options,
+    addHeader: wantsHeader,
+    preview: true,
+  });
   window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
 };
 
@@ -349,21 +363,44 @@ const isSessionTimeout = (data) => {
   return false;
 };
 
+const isSessionHeartbeatRequest = (url = '') => {
+  return String(url || '').toLowerCase().includes('/session/heartbeat');
+};
+
+const didTouchUpstream = (response) => {
+  if (!response?.headers) return false;
+  const val =
+    typeof response.headers.get === 'function'
+      ? response.headers.get('x-upstream-touched')
+      : response.headers['x-upstream-touched'];
+  return String(val || '').toLowerCase() === 'true';
+};
+
 // Response interceptor: log out automatically if session ID is missing OR server/upstream returns 1140/1150/401
 api.interceptors.response.use(
   (response) => {
+    const reqUrl = response.config?.url;
     if (
-      !isPublicAuthRequest(response.config?.url) &&
+      !isPublicAuthRequest(reqUrl) &&
       (!hasStoredSessionId() || isSessionTimeout(response.data))
     ) {
       const reasonMsg = response.data?.Message || 'Session expired or not found. Please login again.';
       console.warn('[API] Missing or invalid session (1140/no session). Redirecting to login.');
       triggerForceLogout(reasonMsg);
+    } else if (
+      !isPublicAuthRequest(reqUrl) &&
+      !isSessionHeartbeatRequest(reqUrl) &&
+      didTouchUpstream(response) &&
+      typeof window !== 'undefined' &&
+      typeof window.resetAwsSessionTimer === 'function'
+    ) {
+      window.resetAwsSessionTimer();
     }
     return response;
   },
   (error) => {
-    const isPublic = isPublicAuthRequest(error.config?.url);
+    const reqUrl = error.config?.url;
+    const isPublic = isPublicAuthRequest(reqUrl);
     const isUnauthorized = error.response?.status === 401;
     const isTimeout = isSessionTimeout(error.response?.data);
 
@@ -374,6 +411,15 @@ api.interceptors.response.use(
       console.warn('[API] Missing/expired session (401/1140). Redirecting to login.');
       triggerForceLogout(reasonMsg);
     } else {
+      if (
+        !isPublic &&
+        !isSessionHeartbeatRequest(reqUrl) &&
+        didTouchUpstream(error.response) &&
+        typeof window !== 'undefined' &&
+        typeof window.resetAwsSessionTimer === 'function'
+      ) {
+        window.resetAwsSessionTimer();
+      }
       // Non-auth errors (500, 400, 404, 8887 rate limit, network error) - preserve session
       console.warn('[API] Server or network error (session preserved):', {
         status: error.response?.status,

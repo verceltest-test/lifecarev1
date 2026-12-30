@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate } from 'react-router-dom';
 import api, { openBillingPdf, openReportPdf } from '../services/api';
-import { LAB_CONFIG } from '../config/labConfig.js';
+import { LAB_CONFIG, isFeatureEnabled } from '../config/labConfig.js';
 import {
   Receipt,
   Printer,
@@ -15,6 +15,7 @@ import {
   CreditCard,
   Building,
   Edit,
+  Trash2,
   Calendar,
   Percent,
   Calculator,
@@ -24,11 +25,15 @@ import {
   Filter,
   Globe,
   MoreHorizontal,
+  Eye,
 } from 'lucide-react';
 import Modal from '../components/common/Modal.jsx';
 import BillPreviewModal from '../components/billing/BillPreviewModal.jsx';
+import HeaderPrintSplitButton from '../components/common/HeaderPrintSplitButton.jsx';
 import EditBillModal from '../components/billing/EditBillModal.jsx';
 import FinancialDrilldownModal from '../components/billing/FinancialDrilldownModal.jsx';
+import ConfirmationModal from '../components/common/ConfirmationModal.jsx';
+import CouponCodeControl from '../components/billing/CouponCodeControl.jsx';
 import { useMaster } from '../context/context.master.jsx';
 import {
   formatDisplayDate,
@@ -62,17 +67,21 @@ export default function BillingPage() {
   const [fromDate, setFromDate] = useState(todayStr);
   const [toDate, setToDate] = useState(todayStr);
 
-  // Branch filtering & comparison view toggles
+  // Branch filtering & comparison view toggles (hidden by default until clicked)
   const [selectedBranch, setSelectedBranch] = useState('ALL'); // 'ALL' | '0' | '1' | '2' | ...
-  const [showBranchBreakdown, setShowBranchBreakdown] = useState(true);
+  const [showBranchBreakdown, setShowBranchBreakdown] = useState(false);
 
   const [billingPatients, setBillingPatients] = useState([]);
   const [loading, setLoading] = useState(false);
   const [editingBillPatient, setEditingBillPatient] = useState(null);
+  const [testsModalPatient, setTestsModalPatient] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL, PAID, DUE
   const [depositPatient, setDepositPatient] = useState(null);
   const [previewPatient, setPreviewPatient] = useState(null);
+  const [previewAddHeader, setPreviewAddHeader] = useState(false);
+  const [deletingBillPatient, setDeletingBillPatient] = useState(null);
+  const [deletingBill, setDeletingBill] = useState(false);
   const [drilldownType, setDrilldownType] = useState(null); // 'discount' | 'roundoff' | 'cash' | 'offline_upi' | 'card' | 'online_upi' | 'others' | 'due' | 'upi'
   const [amount, setAmount] = useState('500');
   const [paymentMode, setPaymentMode] = useState('CASH');
@@ -250,6 +259,7 @@ export default function BillingPage() {
         const testList = b['Test List'] || [];
         const billName = b['Bill Name'] || 'TXN/RECEIPT';
         const billId = b['Bill Id'] || '';
+        const couponCode = String(b['Coupon'] ?? b.coupon ?? b.couponCode ?? p.coupon ?? '').trim();
 
         // Calculate breakdown of CASH, OFFLINE_UPI, CARD, ONLINE_UPI, OTHERS
         let cashPayment = 0;
@@ -299,6 +309,7 @@ export default function BillingPage() {
           testList,
           billName,
           billId,
+          couponCode,
           cashPayment,
           offlineUpiPayment,
           cardPayment,
@@ -338,6 +349,28 @@ export default function BillingPage() {
       alert('Failed to record payment. Please try again.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteBill = async () => {
+    if (!deletingBillPatient) return;
+    const pid = deletingBillPatient.patientId || deletingBillPatient.slNo;
+    if (!pid) return;
+    setDeletingBill(true);
+    try {
+      const res = await api.post('/billing/delete-bill', { patientId: pid });
+      if (res.data?.STATUS === 'FAILED' || (res.data?.StatusCode && res.data.StatusCode !== '0000')) {
+        throw new Error(res.data?.Message || 'Failed to delete bill');
+      }
+      const deletedName = deletingBillPatient.name || pid;
+      setDeletingBillPatient(null);
+      setNotification(res.data?.Message || `Bill deleted successfully for patient ${deletedName}`);
+      fetchBillingData();
+      setTimeout(() => setNotification(''), 4500);
+    } catch (err) {
+      alert(err.response?.data?.Message || err.message || 'Failed to delete bill. Please try again.');
+    } finally {
+      setDeletingBill(false);
     }
   };
 
@@ -769,27 +802,41 @@ export default function BillingPage() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {/* 1. Total Bill */}
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block truncate">
-                Total Invoiced
-              </span>
+            {/* 1. Total Invoiced (Clickable) */}
+            <button
+              type="button"
+              onClick={() => setDrilldownType('invoiced')}
+              className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1 text-left hover:border-slate-400 hover:shadow-xs transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
+                  Total Invoiced
+                </span>
+                <Receipt className="w-3 h-3 text-slate-500 opacity-60 group-hover:opacity-100 transition-opacity" />
+              </div>
               <div className="text-lg font-extrabold text-slate-900 font-mono">
                 ₹{aggregates.totalInvoiced.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
               </div>
-              <span className="text-[10px] text-slate-400 block truncate">Gross billing</span>
-            </div>
+              <span className="text-[10px] text-slate-500 block truncate font-medium">Click to view ↗</span>
+            </button>
 
-            {/* 2. Total Collected */}
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block truncate">
-                Total Realized
-              </span>
+            {/* 2. Total Realized (Clickable) */}
+            <button
+              type="button"
+              onClick={() => setDrilldownType('realized')}
+              className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1 text-left hover:border-emerald-400 hover:shadow-xs transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block truncate">
+                  Total Realized
+                </span>
+                <CheckCircle2 className="w-3 h-3 text-emerald-600 opacity-60 group-hover:opacity-100 transition-opacity" />
+              </div>
               <div className="text-lg font-extrabold text-emerald-600 font-mono">
                 ₹{aggregates.totalCollected.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
               </div>
-              <span className="text-[10px] text-emerald-700/70 block truncate">Collected</span>
-            </div>
+              <span className="text-[10px] text-emerald-600/80 block truncate font-medium">Click to view ↗</span>
+            </button>
 
             {/* 3. Total Due (Clickable) */}
             <button
@@ -1030,8 +1077,7 @@ export default function BillingPage() {
                 <th className="py-3 px-3 w-28 text-slate-500">Barcode / SL No</th>
                 <th className="py-3 px-3 min-w-[150px]">Patient Name</th>
                 <th className="py-3 px-3 min-w-[120px] text-slate-500">Branch</th>
-                <th className="py-3 px-3 min-w-[110px] text-slate-500">Bill Ref</th>
-                <th className="py-3 px-3 min-w-[160px] text-slate-500">Particulars / Tests</th>
+                <th className="py-3 px-3 text-center text-slate-500">Tests</th>
                 <th className="py-3 px-3 text-right">Total Bill</th>
                 <th className="py-3 px-3 text-right text-purple-700">Discount</th>
                 <th className="py-3 px-3 text-right text-teal-700">Round Off</th>
@@ -1045,7 +1091,7 @@ export default function BillingPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="14" className="py-12 text-center text-slate-400">
+                  <td colSpan="13" className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-600" />
                     <span className="font-semibold text-xs">Loading correlated billing ledger...</span>
                   </td>
@@ -1060,7 +1106,6 @@ export default function BillingPage() {
 
                   // Preview test names or particulars
                   const testCount = p.testList?.length || 0;
-                  const testSummary = p.testList?.map((t) => t['Bill Particulars'] || t.name).filter(Boolean).join(', ');
 
                   return (
                     <tr key={idx} className="hover:bg-blue-100/70 transition-colors">
@@ -1081,8 +1126,13 @@ export default function BillingPage() {
                         <div className="font-bold text-slate-900 leading-tight">
                           {p.title ? `${p.title} ` : ''}{p.name}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium mt-0.5">
-                          {p.mobile ? `Ph: ${p.mobile}` : formatDisplayDate(p.regDate)}
+                        <div className="text-[10px] text-slate-400 font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>{p.mobile ? `Ph: ${p.mobile}` : formatDisplayDate(p.regDate)}</span>
+                          {isFeatureEnabled('enableCoupon') && p.couponCode && (
+                            <span className="bg-violet-50 text-violet-700 border border-violet-200 px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono">
+                              🏷 {p.couponCode}
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1109,24 +1159,25 @@ export default function BillingPage() {
                         })()}
                       </td>
 
-                      {/* 5. Bill Ref */}
-                      <td className="py-3 px-3 text-slate-600 font-mono text-[11px]">
-                        <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
-                          {p.billName || 'TXN/RECEIPT'}
-                        </span>
-                      </td>
-
-                      {/* 5. Particulars / Tests */}
-                      <td className="py-3 px-3 text-slate-700 text-xs max-w-[200px] truncate" title={testSummary}>
+                      {/* 5. Tests Count & View Popup Button */}
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
                         {testCount > 0 ? (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.2 rounded">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-mono">
                               {testCount} Test{testCount === 1 ? '' : 's'}
                             </span>
-                            <span className="truncate text-slate-600 text-[11px]">{testSummary}</span>
+                            <button
+                              type="button"
+                              onClick={() => setTestsModalPatient(p)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-slate-100 hover:bg-indigo-600 text-slate-700 hover:text-white border border-slate-200 hover:border-indigo-600 rounded-md transition-colors cursor-pointer"
+                              title="View full test list in popup"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View</span>
+                            </button>
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic">Diagnostic Services</span>
+                          <span className="text-[11px] font-semibold text-slate-400">0 Tests</span>
                         )}
                       </td>
 
@@ -1237,6 +1288,14 @@ export default function BillingPage() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => setDeletingBillPatient(p)}
+                            className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 rounded-lg shadow-2xs cursor-pointer transition-all active:scale-95"
+                            title="Delete Patient Bill (BILLDELETE)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               setDepositPatient(p);
                               const dueVal = Number(p.totalOutstanding || 0);
@@ -1247,14 +1306,18 @@ export default function BillingPage() {
                           >
                             <PlusCircle className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewPatient(p)}
-                            className="p-1.5 bg-amber-50 hover:bg-amber-500 text-amber-600 hover:text-white border border-amber-200 hover:border-amber-500 rounded-lg shadow-2xs cursor-pointer transition-all active:scale-95"
-                            title="Preview Bill Popup"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
+                          <HeaderPrintSplitButton
+                            icon={Printer}
+                            modeTitle="BILL PRINT MODE"
+                            color="amberSoft"
+                            size="icon"
+                            align="right"
+                            title="Preview Bill PDF (Without Header - Default)"
+                            onSelect={(withHeader) => {
+                              setPreviewAddHeader(Boolean(withHeader));
+                              setPreviewPatient(p);
+                            }}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1262,7 +1325,7 @@ export default function BillingPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan="14" className="py-12 text-center text-slate-400">
+                  <td colSpan="13" className="py-12 text-center text-slate-400">
                     <Receipt className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
                     <span className="font-semibold text-xs text-slate-600 block">No billing records found</span>
                     <span className="text-[11px] text-slate-400 block mt-0.5">Adjust the date range above to view invoices</span>
@@ -1281,12 +1344,16 @@ export default function BillingPage() {
         type={drilldownType}
         items={activeBranchPatients}
         onOpenEditBill={(p) => setEditingBillPatient(p)}
+        onDeleteBill={(p) => setDeletingBillPatient(p)}
         onOpenDeposit={(p) => {
           setDepositPatient(p);
           const dueVal = Number(p.totalOutstanding || 0);
           setAmount(dueVal > 0 ? String(dueVal) : (p.totalBill ? String(p.totalBill) : '500'));
         }}
-        onOpenPreview={(p) => setPreviewPatient(p)}
+        onOpenPreview={(p) => {
+          setPreviewAddHeader(false);
+          setPreviewPatient(p);
+        }}
       />
 
       {/* Deposit Modal */}
@@ -1348,6 +1415,18 @@ export default function BillingPage() {
             </select>
           </div>
 
+          {isFeatureEnabled('enableCoupon') && depositPatient && (
+            <CouponCodeControl
+              compact
+              patientId={depositPatient.patientId}
+              currentCoupon={depositPatient.couponCode || ''}
+              onUpdated={(nextCode) => {
+                setDepositPatient((prev) => (prev ? { ...prev, couponCode: nextCode } : prev));
+                fetchBillingData();
+              }}
+            />
+          )}
+
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               onClick={() => setDepositPatient(null)}
@@ -1373,13 +1452,14 @@ export default function BillingPage() {
         </div>
       </Modal>
 
-      {/* Bill Preview Modal Popup */}
+      {/* Bill Preview Modal Popup (Defaults to Without Header) */}
       <BillPreviewModal
         isOpen={!!previewPatient}
         onClose={() => setPreviewPatient(null)}
         patientId={previewPatient?.patientId}
         patientName={previewPatient?.name}
         patient={previewPatient}
+        addHeader={previewAddHeader}
         directUrl={previewPatient?.billUrl}
       />
 
@@ -1399,9 +1479,98 @@ export default function BillingPage() {
             const dueVal = Number(p.totalOutstanding || 0);
             setAmount(dueVal > 0 ? String(dueVal) : (p.totalBill ? String(p.totalBill) : '500'));
           }}
-          onOpenPrint={(p) => setPreviewPatient(p)}
+          onOpenPrint={(p) => {
+            setPreviewAddHeader(false);
+            setPreviewPatient(p);
+          }}
         />
       )}
+      {/* Billed Tests Details Popup Modal */}
+      <Modal
+        isOpen={Boolean(testsModalPatient)}
+        onClose={() => setTestsModalPatient(null)}
+        title={`Billed Tests — ${testsModalPatient?.name || ''}`}
+      >
+        {testsModalPatient && (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                  #{testsModalPatient.slNo || testsModalPatient.barcode || '-'}
+                </span>
+                <span className="font-bold text-slate-800">{testsModalPatient.name}</span>
+              </div>
+              <span className="font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full text-[11px]">
+                {(testsModalPatient.testList || []).length} Test{(testsModalPatient.testList || []).length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 sticky top-0 text-[11px]">
+                  <tr>
+                    <th className="py-2 px-3 w-10 text-center">#</th>
+                    <th className="py-2 px-3">Test / Particular Name</th>
+                    <th className="py-2 px-3 text-slate-500">Date</th>
+                    <th className="py-2 px-3 text-right">Amount (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(testsModalPatient.testList || []).map((t, i) => (
+                    <tr key={i} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 text-center font-mono text-slate-500">{i + 1}</td>
+                      <td className="py-2 px-3 font-semibold text-slate-900">
+                        {t['Bill Particulars'] || t.testName || t.name || `Test ${i + 1}`}
+                      </td>
+                      <td className="py-2 px-3 font-mono text-slate-500 text-[11px]">
+                        {t['Bill Date'] || formatDisplayDate(testsModalPatient.regDate) || '-'}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                        ₹{Number(t.Amount || t.amount || 0).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-100/80 border-t border-slate-200 font-bold">
+                  <tr>
+                    <td colSpan={3} className="py-2 px-3 text-right text-slate-600">
+                      Net Total
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-slate-900">
+                      ₹{Number(testsModalPatient.totalBill || 0).toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setTestsModalPatient(null)}
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Delete Bill Confirmation Modal (BILLDELETE) */}
+      <ConfirmationModal
+        isOpen={Boolean(deletingBillPatient)}
+        onClose={() => !deletingBill && setDeletingBillPatient(null)}
+        onConfirm={handleConfirmDeleteBill}
+        title="Delete Patient Bill?"
+        message={`Are you sure you want to delete the bill for "${deletingBillPatient?.name || deletingBillPatient?.patientId || ''}" (${deletingBillPatient?.billName || `Bill #${deletingBillPatient?.patientId || ''}`})?`}
+        description={`Amount: ₹${Number(deletingBillPatient?.totalBill || 0).toLocaleString('en-IN')} • This calls BILLDELETE (${deletingBillPatient?.patientId || ''}) on the main server.`}
+        confirmText="Delete Bill"
+        cancelText="Cancel"
+        variant="danger"
+        icon="trash"
+        loading={deletingBill}
+      />
     </section>
   );
 }

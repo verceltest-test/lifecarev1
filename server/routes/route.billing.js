@@ -7,6 +7,9 @@ import {
   getBillJson,
   streamInvoicePdf,
   updateBill,
+  deleteBill,
+  applyCoupon,
+  removeCoupon,
   getBillList,
 } from '../controllers/controller.billing.js';
 import { requireAuth } from '../middleware/middleware.auth.js';
@@ -24,6 +27,12 @@ router.post('/deposit', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFF
 
 router.post('/discount', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), applyDiscount);
 router.post('/update-bill', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), updateBill);
+router.post('/delete-bill', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), deleteBill);
+router.delete('/delete-bill', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), deleteBill);
+
+router.post('/coupon/add', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), applyCoupon);
+router.post('/coupon/remove', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), removeCoupon);
+router.delete('/coupon', requireRoles([ROLES.SUPER, ROLES.RECEPTIONIST, ROLES.OFFICE, ROLES.BRANCH]), removeCoupon);
 
 router.get('/invoice', getInvoice);
 router.get('/bill-json', getBillJson);

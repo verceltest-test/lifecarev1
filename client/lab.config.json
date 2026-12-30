@@ -14,5 +14,18 @@
   "loginBgUrl": "/images/clinical-reception-bg.jpg",
   "apiBaseUrl": "",
   "localPort": 5000,
-  "betterStackUrl": "https://incidents.betterstack.com"
+  "betterStackUrl": "https://incidents.betterstack.com",
+  "features": {
+    "whatsappHub": true,
+    "machineStatusHub": true,
+    "onlineBooking": true,
+    "lisFeatures": true,
+    "patientEmr": true,
+    "activityLog": true,
+    "deletePatient": true,
+    "tenStageJourney": true,
+    "printBarcode": true,
+    "showHeartbeatTimer": true,
+    "enableCoupon": true
+  }
 }

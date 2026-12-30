@@ -1,36 +1,109 @@
 /* global __LAB_CONFIG__ */
 
-const DEFAULT_LAB_CONFIG = {
-  labName: 'New Life Care Diagnostic Centre',
-  labShortName: 'New Life Care',
-  labSubtitle: 'Diagnostic Centre',
-  labNativeName: '',
-  labTagline: 'Diagnostic Centre • Midnapore',
-  labLocation: 'Midnapore',
-  labLocationFull: 'Keranitola, Midnapore Town',
-  labAddress: 'KERANITOLA, STATION ROAD, PASCHIM MIDNAPORE (WB) PIN - 721101',
-  labPhone: '9733525031, 9647393949',
-  labEmail: 'noreply@labexperts.in',
-  labWebsite: 'https://newlifecare.labexperts.in',
-  logoUrl: '/logo.jpg',
-  loginBgUrl: '/images/clinical-reception-bg.jpg',
-  apiBaseUrl: '',
-  localPort: 5000,
-  betterStackUrl: 'https://incidents.betterstack.com',
+export const DEFAULT_FEATURES = {
+  whatsappHub: true,
+  machineStatusHub: true,
+  onlineBooking: true,
+  lisFeatures: true,
+  patientEmr: true,
+  activityLog: true,
+  deletePatient: true,
+  tenStageJourney: true,
+  printBarcode: true,
+  showHeartbeatTimer: true,
+  enableCoupon: false,
 };
 
-const injected = typeof __LAB_CONFIG__ !== 'undefined' && __LAB_CONFIG__ ? __LAB_CONFIG__ : {};
+const toFeatureBool = (val, fallback = true) => {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val === 'boolean') return val;
+  const s = String(val).trim().toLowerCase();
+  if (s === 'false' || s === '0' || s === 'no' || s === 'n' || s === 'off') return false;
+  if (s === 'true' || s === '1' || s === 'yes' || s === 'y' || s === 'on') return true;
+  return Boolean(val);
+};
+
+export const resolveFeatureFlags = (rawConfig = {}) => {
+  const nested = rawConfig?.features && typeof rawConfig.features === 'object' ? rawConfig.features : {};
+  const resolved = {};
+  for (const key of Object.keys(DEFAULT_FEATURES)) {
+    const candidate = nested[key] !== undefined ? nested[key] : rawConfig?.[key];
+    resolved[key] = toFeatureBool(candidate, DEFAULT_FEATURES[key]);
+  }
+  return resolved;
+};
+
+const REQUIRED_CLIENT_KEYS = [
+  'labName',
+  'labShortName',
+  'labLocation',
+  'labAddress',
+  'labPhone',
+  'labEmail',
+  'labWebsite',
+  'logoUrl',
+  'localPort',
+];
+
+const injected = typeof __LAB_CONFIG__ !== 'undefined' && __LAB_CONFIG__ ? __LAB_CONFIG__ : null;
+
+if (!injected || typeof injected !== 'object' || Array.isArray(injected)) {
+  throw new Error(
+    '[Config] Client configuration is missing. Ensure client/lab.config.json exists and restart/rebuild Vite.'
+  );
+}
+
+const missingClientKeys = REQUIRED_CLIENT_KEYS.filter(
+  (k) => injected[k] === undefined || injected[k] === null || String(injected[k]).trim() === ''
+);
+if (missingClientKeys.length > 0) {
+  throw new Error(
+    `[Config] Missing required key(s) in client/lab.config.json: ${missingClientKeys.join(', ')}`
+  );
+}
 
 const cleanBase = (url) => String(url || '').trim().replace(/\/+$/, '');
-const localPort = Number(injected.localPort || DEFAULT_LAB_CONFIG.localPort) || 5000;
+
+export const normalizeAssetUrl = (url, keyName = 'logoUrl') => {
+  const raw = String(url || '').trim();
+  if (!raw) {
+    throw new Error(`[Config] Missing required URL for ${keyName} in client/lab.config.json`);
+  }
+  if (/^(https?:)?\/\//i.test(raw) || raw.startsWith('data:') || raw.startsWith('blob:') || raw.startsWith('/')) {
+    return raw;
+  }
+  return `/${raw}`;
+};
+
+export const handleLogoError = (e) => {
+  const img = e?.currentTarget;
+  if (!img) return;
+  console.error('[Logo] Failed to load configured logoUrl from client/lab.config.json:', img.src);
+};
+
+const localPort = Number(injected.localPort);
+if (!Number.isFinite(localPort) || localPort <= 0) {
+  throw new Error('[Config] Invalid or missing localPort in client/lab.config.json');
+}
 
 export const LAB_CONFIG = {
-  ...DEFAULT_LAB_CONFIG,
   ...injected,
-  apiBaseUrl: cleanBase(injected.apiBaseUrl !== undefined ? injected.apiBaseUrl : DEFAULT_LAB_CONFIG.apiBaseUrl),
+  logoUrl: normalizeAssetUrl(injected.logoUrl, 'logoUrl'),
+  loginBgUrl: injected.loginBgUrl ? normalizeAssetUrl(injected.loginBgUrl, 'loginBgUrl') : '/images/clinical-reception-bg.jpg',
+  apiBaseUrl: cleanBase(injected.apiBaseUrl),
   localPort,
   localApiBaseUrl: `http://localhost:${localPort}`,
-  betterStackUrl: cleanBase(injected.betterStackUrl || DEFAULT_LAB_CONFIG.betterStackUrl),
+  betterStackUrl: cleanBase(injected.betterStackUrl || ''),
+  features: resolveFeatureFlags(injected),
 };
+
+export const isFeatureEnabled = (featureKey) => {
+  return LAB_CONFIG.features?.[featureKey] !== false;
+};
+
+// Strictly driven by client/lab.config.json — never overwrite UI branding from remote servers
+export const syncLabConfigFromServer = () => LAB_CONFIG;
+
+export const useLabConfig = () => LAB_CONFIG;
 
 export default LAB_CONFIG;

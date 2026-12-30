@@ -4,7 +4,7 @@ import { useAuth } from '../../context/context.auth.jsx';
 import { usePatientContext } from '../../context/context.patient.jsx';
 import { openReportPdf, openBillingPdf } from '../../services/api.js';
 import PasswordUpdateModal from '../auth/PasswordUpdateModal.jsx';
-import { LAB_CONFIG } from '../../config/labConfig.js';
+import { useLabConfig, handleLogoError } from '../../config/labConfig.js';
 import {
   Home,
   UserPlus,
@@ -15,7 +15,7 @@ import {
   PanelLeftClose,
   PanelLeft,
   FlaskConical,
-  ShieldCheck,
+  Percent,
   Database,
   FileText,
   CreditCard,
@@ -85,17 +85,20 @@ const MASTER_SIDEBAR_GROUPS = [
 ];
 
 export default function Sidebar({ onOpenNewPatient }) {
+  const LAB_CONFIG = useLabConfig();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
 
-  const [collapsed, setCollapsed] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth < 1280;
-    }
-    return false;
-  });
+  const isResultsRoute = location.pathname.startsWith('/results');
+  const [collapseChoice, setCollapseChoice] = useState({ forResults: null, value: null });
+  const defaultCollapsed =
+    isResultsRoute || (typeof window !== 'undefined' && window.innerWidth < 1280);
+  const collapsed =
+    collapseChoice.value !== null && collapseChoice.forResults === isResultsRoute
+      ? collapseChoice.value
+      : defaultCollapsed;
 
   const {
     activePatient,
@@ -167,7 +170,7 @@ export default function Sidebar({ onOpenNewPatient }) {
 
   const handlePrintInvoice = () => {
     if (!cleanPid) return;
-    openBillingPdf(activePatient || cleanPid);
+    openBillingPdf(activePatient || cleanPid, { addHeader: false });
   };
 
   const handleOpenAwsPdf = () => {
@@ -190,6 +193,8 @@ export default function Sidebar({ onOpenNewPatient }) {
             <img
               src={LAB_CONFIG.logoUrl}
               alt={LAB_CONFIG.labName}
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
               className="w-9 h-9 shrink-0 rounded-full object-contain bg-white border border-slate-100 shadow-2xs"
             />
             {!collapsed && (
@@ -211,7 +216,7 @@ export default function Sidebar({ onOpenNewPatient }) {
           </div>
 
           <button
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapseChoice({ forResults: isResultsRoute, value: !collapsed })}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
           >
@@ -374,13 +379,15 @@ export default function Sidebar({ onOpenNewPatient }) {
                   </button>
 
                   {/* 4. Barcode Label */}
-                  <button
-                    onClick={() => handleAction('barcode')}
-                    className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors text-left cursor-pointer"
-                  >
-                    <Barcode className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                    <span>Barcode Label</span>
-                  </button>
+                  {LAB_CONFIG.features?.printBarcode !== false && (
+                    <button
+                      onClick={() => handleAction('barcode')}
+                      className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors text-left cursor-pointer"
+                    >
+                      <Barcode className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                      <span>Barcode Label</span>
+                    </button>
+                  )}
 
                   {/* 5. Receive Sample */}
                   <button
@@ -431,12 +438,12 @@ export default function Sidebar({ onOpenNewPatient }) {
                     <span>Fill Results</span>
                   </button>
 
-                  {/* 10. View Report (Opens directly with official header) */}
+                  {/* 10. View Report (Defaults to Without Header) */}
                   <button
                     type="button"
                     onClick={handleOpenAwsPdf}
                     className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors text-left cursor-pointer"
-                    title="Open official Diagnostic Report PDF (With Header)"
+                    title="Open Diagnostic Report PDF (Without Header - Default)"
                   >
                     <span className="flex items-center gap-2.5">
                       <FileText className="w-3.5 h-3.5 text-rose-500 shrink-0" />
@@ -464,23 +471,27 @@ export default function Sidebar({ onOpenNewPatient }) {
                   </button>
 
                   {/* 13. WhatsApp Hub */}
-                  <button
-                    onClick={() => handleAction('whatsapp')}
-                    className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors text-left cursor-pointer"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span>WhatsApp Hub</span>
-                  </button>
+                  {LAB_CONFIG.features?.whatsappHub !== false && (
+                    <button
+                      onClick={() => handleAction('whatsapp')}
+                      className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors text-left cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>WhatsApp Hub</span>
+                    </button>
+                  )}
 
                   {/* 14. Track 10-Stage Journey */}
-                  <button
-                    onClick={() => handleAction(null, 'journey')}
-                    className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 transition-colors text-left cursor-pointer"
-                    title="Track 10-Stage Diagnostic Pipeline"
-                  >
-                    <Activity className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                    <span>Track 10-Stage Journey</span>
-                  </button>
+                  {LAB_CONFIG.features?.tenStageJourney !== false && (
+                    <button
+                      onClick={() => handleAction(null, 'journey')}
+                      className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 transition-colors text-left cursor-pointer"
+                      title="Track 10-Stage Diagnostic Pipeline"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>Track 10-Stage Journey</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -498,18 +509,6 @@ export default function Sidebar({ onOpenNewPatient }) {
             {!collapsed && <span>Results Entry</span>}
           </NavLink>
 
-          {/* Doctor Verifications */}
-          <NavLink
-            to="/approvals"
-            className={({ isActive }) =>
-              navItemClass(isActive, 'bg-teal-50 text-teal-700 font-bold')
-            }
-            title="Pathologist Approvals & Sign-Off"
-          >
-            <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0" />
-            {!collapsed && <span>Approvals & Sign-Off</span>}
-          </NavLink>
-
           {/* Billing & Invoices */}
           <NavLink
             to="/billing"
@@ -520,6 +519,18 @@ export default function Sidebar({ onOpenNewPatient }) {
           >
             <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />
             {!collapsed && <span>Billing & Invoices</span>}
+          </NavLink>
+
+          {/* Doctor & Agent Commissions */}
+          <NavLink
+            to="/commissions"
+            className={({ isActive }) =>
+              navItemClass(isActive, 'bg-purple-50 text-purple-700 font-bold')
+            }
+            title="Referring Doctor & Agent Commissions"
+          >
+            <Percent className="w-4 h-4 text-purple-600 shrink-0" />
+            {!collapsed && <span>Commissions</span>}
           </NavLink>
 
           {/* Master Catalogs with Interactive Category Dropdown */}
